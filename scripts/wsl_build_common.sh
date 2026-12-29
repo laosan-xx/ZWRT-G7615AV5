@@ -146,6 +146,7 @@ zwrt_as_builder() {
     "REPO_DIR=$REPO_DIR" "BUILD_DIR=$BUILD_DIR" "JOBS=$JOBS" "ZWRT_SRC=$ZWRT_SRC" "ZWRT_REPO=$ZWRT_REPO"
     "WINBOX_SRC=$WINBOX_SRC" "WINBOX_REPO=$WINBOX_REPO"
     "ZWRT_BRANCH=$ZWRT_BRANCH" "ZWRT_MARKER=$ZWRT_MARKER" "ZWRT_OUT_SUBDIR=$ZWRT_OUT_SUBDIR"
+    "ZWRT_SECURITY_CHECK=${ZWRT_SECURITY_CHECK:-}"
   )
   if command -v runuser >/dev/null 2>&1; then
     (cd / && runuser -u "$BUILD_USER" -- env -i "${envs[@]}" bash -c "$script")
@@ -472,7 +473,7 @@ zwrt_finish_collect() {  # $1 = subdir (or . for flat firmware/)
 # data, kernel.org). ZWRT_SECURITY_CHECK=warn only prints them.
 zwrt_security_check() {
   if [ -f "$BUILD_DIR/scripts/zwrt-security-check.py" ]; then
-    (cd "$BUILD_DIR" && python3 scripts/zwrt-security-check.py --report tmp/security-check.txt)
+    (cd "$BUILD_DIR" && python3 scripts/zwrt-security-check.py --mode "${ZWRT_SECURITY_CHECK:-strict}" --report tmp/security-check.txt)
   else
     echo "[!] This ZWRT source has no security check; use a newer vhu231/ZWRT-Mod" >&2
   fi
