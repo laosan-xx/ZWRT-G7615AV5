@@ -141,6 +141,8 @@ jobs:
       - name: Build Stage 2 - Full edition (no iStore, reusing toolchain/kernel)
         run: |
           cd zwrt
+          export BUILD_DIR="$PWD"
+          . ../toolkit/scripts/wsl_build_common.sh
 
           # Fix Linux 7.3.x kmod-fs-netfs / kmod-fs-cifs packaging if needed
           python3 - <<'PY'
@@ -169,14 +171,13 @@ jobs:
           chmod 0755 package/luci-theme-winbox/root/etc/uci-defaults/30_luci-theme-winbox
 
           # Stage custom rootfs overlay (files/ + files-full/: tuning, FTTR master on by default)
-          (export BUILD_DIR="$PWD"; . ../toolkit/scripts/wsl_build_common.sh; zwrt_stage_overlay files files-full)
+          zwrt_stage_overlay files files-full
 
           cp feeds.conf.orig feeds.conf.default
-          cat >> feeds.conf.default <<'EOF'
-          src-git third https://github.com/jjm2473/openwrt-third.git;main
-          EOF
+          zwrt_add_extra_feeds
 
           ./scripts/feeds update -a
+          zwrt_drop_feed_passwall
 
           # Upgrade luci-app-openvpn-server to 3.0.1-r4 (LuCI 25.12 JS, APK-compatible, non-blocking PKI)
           rm -rf /tmp/lede_luci_ovpn feeds/luci/applications/luci-app-openvpn-server
@@ -188,6 +189,8 @@ jobs:
           ./scripts/feeds update -i luci
 
           ./scripts/feeds install -a
+          zwrt_clone_custom_packages
+          zwrt_apply_settings
 
           cat > .config <<'EOF'
           CONFIG_TARGET_zte=y
@@ -290,6 +293,7 @@ jobs:
           CONFIG_PACKAGE_lsblk=y
           CONFIG_PACKAGE_blkid=y
           EOF
+          zwrt_append_custom_config
 
           make defconfig
           python3 scripts/zwrt-security-check.py --report tmp/security-check.txt

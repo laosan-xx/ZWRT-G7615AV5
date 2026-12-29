@@ -20,11 +20,20 @@ build_lite() {
   zwrt_stage_overlay files files-lite
   rm -rf "$BUILD_DIR/files/www/luci-static/resources/winbox"
 
+  echo "[*] Adding extension feeds (third-party apps, passwall)"
+  zwrt_add_extra_feeds
   echo "[*] Updating & installing feeds"
   ./scripts/feeds update -a
+  zwrt_drop_feed_passwall
+  ./scripts/feeds update -i luci
   # Links of an older run would shadow the packages that moved into the core tree
   rm -rf package/feeds
   ./scripts/feeds install -a
+
+  echo "[*] Cloning custom packages (sanlink, Nikki, Vantage)"
+  zwrt_clone_custom_packages
+  echo "[*] Applying custom defaults"
+  zwrt_apply_settings
 
   echo "[*] Configuring zte_g7615av5 Lite (1 MiB SquashFS block size)"
   cat > .config <<'EOC'
@@ -52,6 +61,7 @@ CONFIG_PACKAGE_openssh-sftp-server=y
 # CONFIG_PACKAGE_luci-app-cpufreq is not set
 # CONFIG_PACKAGE_luci-i18n-cpufreq-zh-cn is not set
 EOC
+  zwrt_append_custom_config
   zwrt_make_image
 }
 

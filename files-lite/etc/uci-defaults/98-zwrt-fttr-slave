@@ -1,6 +1,6 @@
 #!/bin/sh
 # Lite edition = FTTR slave. Without a master on the PON or Ethernet port this
-# unit is an ordinary router (192.168.1.1, DHCP server). Native event-driven
+# unit is an ordinary router (192.168.99.1, DHCP server). Native event-driven
 # zte-pond + zte-meshd detect a ZWRT master and turn the unit into a Mesh agent
 # automatically (strict 1:N star topology by default; opt-in fttr_cascade=1 for
 # daisy-chain). Done once after flashing and again after a factory reset;
@@ -24,11 +24,8 @@ EOI
 
 # Zero-touch Mesh agent: 80-zwrt-zmesh-edition + 91-zmesh-edition (zmesh)
 
-# Tell several slaves apart in the DHCP lease list of the master
-mac=$(tr -d : < /sys/class/net/lan1/address 2>/dev/null | tr "a-f" "A-F")
-if [ ${#mac} -eq 12 ]; then
-	uci -q set system.@system[0].hostname="ZWRT-Slave-${mac#????????}"
-	uci -q commit system
-fi
+# Hostname defaults to TK-WRT from config_generate; keep it uniform on slaves.
+uci -q set system.@system[0].hostname='TK-WRT'
+uci -q commit system
 
 exit 0

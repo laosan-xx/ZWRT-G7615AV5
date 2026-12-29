@@ -281,13 +281,142 @@ zwrt_stage_overlay() {  # $@ = directories below REPO_DIR, later ones win
   if [ -d "$BUILD_DIR/files/etc/uci-defaults" ]; then
     find "$BUILD_DIR/files/etc/uci-defaults" -type f -exec chmod 0755 {} +
   fi
+  if [ -d "$BUILD_DIR/files/etc/hotplug.d" ]; then
+    find "$BUILD_DIR/files/etc/hotplug.d" -type f -exec chmod 0755 {} +
+  fi
 }
 
-# Add the feed with luci-app-filetransfer / luci-app-argon-config.
-zwrt_add_third_feed() {
-  if ! grep -q '^src-git third ' feeds.conf.default; then
+# Add the feeds used by Full/Lite: third-party apps, passwall luci + packages.
+zwrt_add_extra_feeds() {
+  grep -q '^src-git third ' feeds.conf.default || \
     echo 'src-git third https://github.com/jjm2473/openwrt-third.git;main' >> feeds.conf.default
+  grep -q '^src-git passwall_packages ' feeds.conf.default || \
+    echo 'src-git passwall_packages https://github.com/Openwrt-Passwall/openwrt-passwall-packages.git;main' >> feeds.conf.default
+  grep -q '^src-git passwall_luci ' feeds.conf.default || \
+    echo 'src-git passwall_luci https://github.com/laosan-xx/openwrt-passwall.git;main' >> feeds.conf.default
+}
+
+# The pinned luci feed ships an older luci-app-passwall; use passwall_luci instead.
+zwrt_drop_feed_passwall() {
+  rm -rf feeds/luci/applications/luci-app-passwall
+}
+
+_zwrt_clone_custom_repo() {  # $1 = package dir name, $2 = github org/repo, $3 = branch
+  local name="$1" repo="$2" branch="$3"
+  if [ -d "package/$name" ]; then
+    return 0
   fi
+  if git clone --depth 1 --single-branch --branch "$branch" "https://github.com/$repo.git" "package/$name"; then
+    rm -rf "package/$name/.git"
+    echo "[+] Cloned $repo -> package/$name"
+  else
+    rm -rf "package/$name"
+    echo "[!] Failed to clone $repo; package $name will be missing" >&2
+  fi
+}
+
+# Custom packages: sanlink, Nikki and the Vantage theme/dashboard.
+zwrt_clone_custom_packages() {
+  _zwrt_clone_custom_repo sanlink-alpha laosan-xx/sanlink-alpha main
+  _zwrt_clone_custom_repo OpenWrt-nikki laosan-xx/OpenWrt-nikki main
+  _zwrt_clone_custom_repo luci-theme-vantage anothaDev/luci-theme-vantage main
+
+  # Keep meta's conflict declaration; a two-way CONFLICTS creates a Kconfig loop.
+  if [ -f package/OpenWrt-nikki/mihomo-alpha/Makefile ]; then
+    sed -i '/^  CONFLICTS:=mihomo-meta$/d' package/OpenWrt-nikki/mihomo-alpha/Makefile
+  fi
+  [ -f package/sanlink-alpha/Makefile ] || \
+    echo "[!] package/sanlink-alpha is missing; firmware will not include sanlink" >&2
+}
+
+zwrt_install_tmd() {
+  local dir="${BUILD_DIR:-$PWD}/files/usr/bin"
+  mkdir -p "$dir"
+  if [ ! -s "$dir/tmd" ]; then
+    if curl -fsSL --connect-timeout 10 --retry 1 \
+        "https://raw.githubusercontent.com/laosan-xx/diy-shell/main/wrt/tmd.sh" -o "$dir/tmd.tmp"; then
+      mv "$dir/tmd.tmp" "$dir/tmd"
+    else
+      rm -f "$dir/tmd.tmp"
+      echo "[!] Failed to download tmd; /usr/bin/tmd will be missing" >&2
+      return 0
+    fi
+  fi
+  chmod 0755 "$dir/tmd"
+}
+
+# Defaults requested for this firmware: LAN IP, hostname, root password, ttyd
+# passwordless login, unified Wi-Fi SSID, and the tmd command.
+zwrt_apply_settings() {
+  local cfg="package/base-files/files/bin/config_generate"
+  if [ -f "$cfg" ]; then
+    sed -i 's/192\.168\.1\.1/192.168.99.1/g' "$cfg"
+    sed -i "s/hostname='ZWRT'/hostname='TK-WRT'/g" "$cfg"
+  fi
+
+  if [ -d feeds/luci/modules/luci-mod-system ]; then
+    find feeds/luci/modules/luci-mod-system -type f -name 'flash.js' \
+      -exec sed -i 's/192\.168\.[0-9]*\.[0-9]*/192.168.99.1/g' {} +
+  fi
+
+  local shadow="package/base-files/files/etc/shadow"
+  if [ -f "$shadow" ]; then
+    sed -i 's|^root:.*|root:$5$MZloauSqpcvpjtZb$NuVJ6qEGPkanc7/986bDfZnF22V43GXfxl00hhremR4:20440:0:99999:7:::|' "$shadow"
+  fi
+
+  local ttyd="feeds/packages/utils/ttyd/files/ttyd.config"
+  if [ -f "$ttyd" ]; then
+    sed -i 's|/bin/login|/bin/login -f root|g' "$ttyd"
+  fi
+
+  local wifi_uc="package/network/config/wifi-scripts/files/lib/wifi/mac80211.uc"
+  if [ -f "$wifi_uc" ]; then
+    sed -i 's/ZWRT-\${uc(band_name)}/TK-WRT/g' "$wifi_uc"
+  fi
+  local zmesh_wifi="package/fxfall/zmesh/zmesh/files/wifi-default-names.uc"
+  if [ -f "$zmesh_wifi" ]; then
+    sed -i 's/ZWRT-\${uc(band)}/TK-WRT/g' "$zmesh_wifi"
+  fi
+
+  zwrt_install_tmd
+  echo "[*] Applied custom defaults (LAN IP/hostname/password/Wi-Fi/ttyd/tmd)"
+}
+
+# Extra packages appended to both Full and Lite .config files.
+zwrt_append_custom_config() {
+  cat >> .config <<'EOF'
+
+# Custom packages and defaults
+CONFIG_PACKAGE_luci-theme-vantage=y
+CONFIG_PACKAGE_luci-app-vantage=y
+CONFIG_PACKAGE_luci-i18n-vantage-theme-zh-cn=y
+CONFIG_PACKAGE_luci-i18n-vantage-zh-cn=y
+CONFIG_PACKAGE_sanlink=y
+CONFIG_PACKAGE_luci-app-nikki=y
+CONFIG_PACKAGE_luci-i18n-nikki-zh-cn=y
+
+# Passwall (ported from CloseWRT-CI)
+CONFIG_PACKAGE_luci-app-passwall=y
+CONFIG_PACKAGE_luci-i18n-passwall-zh-cn=y
+CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Nftables_Transparent_Proxy=y
+# CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Iptables_Transparent_Proxy is not set
+CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Geoview=y
+CONFIG_PACKAGE_luci-app-passwall_INCLUDE_SmartDNS=y
+CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Haproxy=y
+CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Xray=y
+# CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Xray_Plugin is not set
+# CONFIG_PACKAGE_luci-app-passwall_INCLUDE_V2ray_Plugin is not set
+# CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Simple_Obfs is not set
+# CONFIG_PACKAGE_luci-app-passwall_INCLUDE_V2ray_Geodata is not set
+# CONFIG_PACKAGE_luci-app-passwall_INCLUDE_SingBox is not set
+# CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Shadowsocks_Rust_Client is not set
+# CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Shadowsocks_Rust_Server is not set
+# CONFIG_PACKAGE_luci-app-passwall_INCLUDE_ShadowsocksR_Libev_Client is not set
+# CONFIG_PACKAGE_luci-app-passwall_INCLUDE_ShadowsocksR_Libev_Server is not set
+# CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Hysteria is not set
+# CONFIG_PACKAGE_luci-app-passwall_INCLUDE_NaiveProxy is not set
+# CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Shadow_TLS is not set
+EOF
 }
 
 # Build the sysupgrade image for the .config in place.

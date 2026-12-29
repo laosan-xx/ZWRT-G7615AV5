@@ -56,10 +56,11 @@ WBEOF
   echo "[*] Staging custom rootfs overlay (files/ + files-full/: tuning, FTTR master on by default)"
   zwrt_stage_overlay files files-full
 
-  echo "[*] Adding extension feed for luci-app-filetransfer & luci-app-argon-config (no iStore feed)"
-  zwrt_add_third_feed
+  echo "[*] Adding extension feeds (third-party apps, passwall)"
+  zwrt_add_extra_feeds
   echo "[*] Updating & installing feeds"
   ./scripts/feeds update -a
+  zwrt_drop_feed_passwall
 
   echo "[*] Upgrading luci-app-openvpn-server to 3.0.1-r4 (LuCI 25.12 JS, APK-compatible, non-blocking PKI)"
   local ovpn_luci_cache="/tmp/lede_luci_ovpn"
@@ -79,6 +80,11 @@ WBEOF
   # Links of an older run would shadow the packages that moved into the core tree
   rm -rf package/feeds
   ./scripts/feeds install -a
+
+  echo "[*] Cloning custom packages (sanlink, Nikki, Vantage)"
+  zwrt_clone_custom_packages
+  echo "[*] Applying custom defaults"
+  zwrt_apply_settings
 
   echo "[*] Configuring zte_g7615av5 Full (no iStore, 1 MiB SquashFS block size)"
   cat > .config <<'EOF'
@@ -183,6 +189,7 @@ CONFIG_PACKAGE_nano=y
 CONFIG_PACKAGE_lsblk=y
 CONFIG_PACKAGE_blkid=y
 EOF
+  zwrt_append_custom_config
   zwrt_make_image
 }
 
