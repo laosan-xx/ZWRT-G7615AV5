@@ -187,7 +187,8 @@ jobs:
           cp -a /tmp/lede_luci_ovpn/applications/luci-app-openvpn-server feeds/luci/applications/luci-app-openvpn-server
           chmod -R a+rX,go-w feeds/luci/applications/luci-app-openvpn-server
           ./scripts/feeds update -i luci
-
+          # Links from Stage 1 would shadow the packages replaced above (same as wsl_build_g7615av5_full.sh)
+          rm -rf package/feeds
           ./scripts/feeds install -a
           zwrt_clone_custom_packages
           zwrt_apply_settings

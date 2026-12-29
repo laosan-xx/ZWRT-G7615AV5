@@ -366,7 +366,8 @@ zwrt_apply_settings() {
 
   local ttyd="feeds/packages/utils/ttyd/files/ttyd.config"
   if [ -f "$ttyd" ]; then
-    sed -i 's|/bin/login|/bin/login -f root|g' "$ttyd"
+    # Idempotent: Stage 3 (and local rebuilds) run this again on the already-edited file
+    sed -i 's|/bin/login\( -f root\)*|/bin/login -f root|g' "$ttyd"
   fi
 
   local wifi_uc="package/network/config/wifi-scripts/files/lib/wifi/mac80211.uc"
