@@ -13,6 +13,16 @@ on:
         required: false
         default: true
         type: boolean
+      build_transit:
+        description: 'Build Stage 1 transit initramfs.itb (not needed if firmware is already ZWRT)'
+        required: false
+        default: false
+        type: boolean
+      build_lite:
+        description: 'Build Stage 3 Lite edition (FTTR slave)'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -104,7 +114,7 @@ jobs:
             zwrt/staging_dir/host
             zwrt/staging_dir/hostpkg
             zwrt/staging_dir/toolchain-*
-          key: zwrt-toolchain-g7615av5-${{ hashFiles('zwrt/tools/**', 'zwrt/toolchain/**', 'zwrt/include/toolchain-build.mk') }}
+          key: zwrt-toolchain-g7615av5-v2-${{ hashFiles('zwrt/tools/**', 'zwrt/toolchain/**', 'zwrt/include/toolchain-build.mk') }}
 
       - name: Configure ccache & refresh toolchain stamps
         run: |
@@ -117,6 +127,7 @@ jobs:
           fi
 
       - name: Build Stage 1 - Compact Transit initramfs.itb
+        if: ${{ inputs.build_transit == true }}
         run: |
           cd zwrt
           rm -rf files package/luci-theme-winbox
@@ -165,7 +176,7 @@ jobs:
           # Stage custom rootfs overlay (files/ + files-full/: tuning, FTTR master on by default)
           zwrt_stage_overlay files files-full
 
-          cp feeds.conf.orig feeds.conf.default
+          if [ -f feeds.conf.orig ]; then cp feeds.conf.orig feeds.conf.default; fi
           zwrt_add_extra_feeds
 
           ./scripts/feeds update -a
@@ -262,9 +273,10 @@ jobs:
           cp -v bin/targets/zte/zx279133/*g7615av5*.manifest "../release_assets/zwrt-g7615av5-full-${TAG}.manifest"
 
       - name: Build Stage 3 - Lite edition (FTTR slave)
+        if: ${{ inputs.build_lite == true }}
         run: |
           cd zwrt
-          cp feeds.conf.orig feeds.conf.default
+          if [ -f feeds.conf.orig ]; then cp feeds.conf.orig feeds.conf.default; fi
           # Same recipe as a local build; sourcing the script only defines build_lite
           (export BUILD_DIR="$PWD"; . ../toolkit/scripts/wsl_build_g7615av5_lite.sh; build_lite)
           cp -v bin/targets/zte/zx279133/*g7615av5*squashfs-sysupgrade.bin "../release_assets/zwrt-g7615av5-lite-squashfs-sysupgrade-${TAG}.bin"
@@ -272,22 +284,24 @@ jobs:
           CCACHE_DIR="$PWD/.ccache" ccache -s || true
 
       # Save caches right after the build, so a later failure (release/commit) does not discard them.
+      # Only save after all preceding build steps succeeded, otherwise an early failure would
+      # poison the cache key with an empty/partial archive.
       - name: Save dl/ source downloads
-        if: ${{ always() && steps.cache-dl.outputs.cache-hit != 'true' }}
+        if: ${{ success() && steps.cache-dl.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v4
         with:
           path: zwrt/dl
           key: ${{ steps.cache-dl.outputs.cache-primary-key }}
 
       - name: Save ccache compiler cache
-        if: ${{ always() && steps.cache-ccache.outputs.cache-hit != 'true' }}
+        if: ${{ success() && steps.cache-ccache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v4
         with:
           path: zwrt/.ccache
           key: ${{ steps.cache-ccache.outputs.cache-primary-key }}
 
       - name: Save host tools & cross-toolchain
-        if: ${{ always() && steps.cache-toolchain.outputs.cache-hit != 'true' }}
+        if: ${{ success() && steps.cache-toolchain.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v4
         with:
           path: |
@@ -322,42 +336,74 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           TAG="${TAG:?release tag missing}"
-          NOTES=$(cat <<EOF
+          VARIANTS="Full"
+          BUILD_MODES="高大全版（主光猫，不含 iStore，1 MiB SquashFS XZ 块压缩）"
+          if [ -f "release_assets/zwrt-g7615av5-lite-squashfs-sysupgrade-${TAG}.bin" ]; then
+            VARIANTS="${VARIANTS} + Lite"
+            BUILD_MODES="${BUILD_MODES} + Lite 版（从光猫）"
+          fi
+          if [ -f "release_assets/zwrt-g7615av5-transit-initramfs-${TAG}.itb" ]; then
+            VARIANTS="${VARIANTS} + Transit"
+            BUILD_MODES="${BUILD_MODES} + 阶段 1 过渡 \`initramfs.itb\`"
+          fi
+          NOTES_FILE="$RUNNER_TEMP/release_notes.md"
+          {
+            cat <<EOF
           ## ZWRT for ZTE ZXHN G7615AV5 (${TAG})
 
           - **源码**：\`vhu231/ZWRT-Mod@next\`（fxfall/ZWRT 的修改版）(\`${UPSTREAM_SHA}\`: ${UPSTREAM_MSG})
-          - **构建模式**：高大全版（主光猫，不含 iStore，1 MiB SquashFS XZ 块压缩）+ Lite 版（从光猫）+ 阶段 1 过渡 \`initramfs.itb\`
+          - **构建模式**：${BUILD_MODES}
 
           ### 资产清单
+          EOF
+            if [ -f "release_assets/zwrt-g7615av5-full-squashfs-sysupgrade-${TAG}.bin" ]; then
+              cat <<EOF
           - \`zwrt-g7615av5-full-squashfs-sysupgrade-${TAG}.bin\` — **高大全版**（仅 Vantage 主题；含 Passwall/Nikki/sanlink、IPTV、Diskman、FileTransfer、TTYD、UPnP、WOL、usteer、一键释放内存、Vlmcsd KMS、NPU 行为审计、USB 自动挂载、ZRAM lzo-rle、br-lan 组播 raw_prerouting NOTRACK 优化、内置 \`zte-boot\` 与 BootWeb 统一 185 MiB UBI 在线 \`sysupgrade\` 支持；已移除 WireGuard 状态页、Design/Argon 主题设置、固件更新、FlowProxy、Prism、动态 DNS、Lumen、Samba/CIFS/VSFTPD、OpenVPN Server；不含 iStore 与高危 CPU 调频插件）
+          EOF
+            fi
+            if [ -f "release_assets/zwrt-g7615av5-lite-squashfs-sysupgrade-${TAG}.bin" ]; then
+              cat <<EOF
           - \`zwrt-g7615av5-lite-squashfs-sysupgrade-${TAG}.bin\` — **Lite 版（从光猫）**：默认是普通路由（192.168.99.1，默认 Vantage 主题），PON 口接到 ZWRT 主光猫的 FTTR 口后自动变成 AP
+          EOF
+            fi
+            cat <<EOF
           - \`bootweb-g7615av5.uImage\` / \`zx_bootweb_ctl\` / \`ZTE-BootWeb-flasher-windows.exe\` — **ZTE-BootWeb 网页版 U-Boot 免拆恢复台与 Windows 刷机工具**（安装于空闲 \`mtd6\` \`middle\`，只读保留原厂 \`kernel1\`）
+          EOF
+            if [ -f "release_assets/zwrt-g7615av5-transit-initramfs-${TAG}.itb" ]; then
+              cat <<EOF
           - \`zwrt-g7615av5-transit-initramfs-${TAG}.itb\` — 传统两阶段模式过渡内存镜像
+          EOF
+            fi
+            cat <<EOF
           - \`zteOnu-v3-windows-amd64.exe\` / \`mtd_flash_aarch64\` / \`SHA256SUMS.txt\`
           EOF
-          )
+          } > "$NOTES_FILE"
+          cat "$NOTES_FILE"
           if gh release view "${TAG}" >/dev/null 2>&1; then
             gh release upload "${TAG}" release_assets/* --clobber
           else
             gh release create "${TAG}" release_assets/* \
-              --title "ZWRT G7615AV5 ${TAG} (Full + Lite)" \
-              --notes "${NOTES}"
+              --title "ZWRT G7615AV5 ${TAG} (${VARIANTS})" \
+              --notes-file "$NOTES_FILE"
           fi
 
       - name: Commit updated firmware into repo firmware/ directory
         if: ${{ inputs.commit_firmware != false }}
         run: |
           cd toolkit
-          rm -rf firmware/lite firmware/full
           mkdir -p firmware/lite
 
-          cp -f "../release_assets/zwrt-g7615av5-transit-initramfs-${TAG}.itb" firmware/zwrt-zte-zx279133-zte_g7615av5-initramfs.itb
+          if [ -f "../release_assets/zwrt-g7615av5-transit-initramfs-${TAG}.itb" ]; then
+            cp -f "../release_assets/zwrt-g7615av5-transit-initramfs-${TAG}.itb" firmware/zwrt-zte-zx279133-zte_g7615av5-initramfs.itb
+          fi
           cp -f "../release_assets/zwrt-g7615av5-full-squashfs-sysupgrade-${TAG}.bin" firmware/zwrt-zte-zx279133-zte_g7615av5-squashfs-sysupgrade.bin
           cp -f "../release_assets/zwrt-g7615av5-full-${TAG}.manifest" firmware/zwrt-zte-zx279133-zte_g7615av5.manifest
           (cd firmware && sha256sum zwrt-* > sha256sums)
-          cp -f "../release_assets/zwrt-g7615av5-lite-squashfs-sysupgrade-${TAG}.bin" firmware/lite/zwrt-zte-zx279133-zte_g7615av5-lite-squashfs-sysupgrade.bin
-          cp -f "../release_assets/zwrt-g7615av5-lite-${TAG}.manifest" firmware/lite/zwrt-zte-zx279133-zte_g7615av5-lite.manifest
-          (cd firmware/lite && sha256sum zwrt-* > sha256sums)
+          if [ -f "../release_assets/zwrt-g7615av5-lite-squashfs-sysupgrade-${TAG}.bin" ]; then
+            cp -f "../release_assets/zwrt-g7615av5-lite-squashfs-sysupgrade-${TAG}.bin" firmware/lite/zwrt-zte-zx279133-zte_g7615av5-lite-squashfs-sysupgrade.bin
+            cp -f "../release_assets/zwrt-g7615av5-lite-${TAG}.manifest" firmware/lite/zwrt-zte-zx279133-zte_g7615av5-lite.manifest
+            (cd firmware/lite && sha256sum zwrt-* > sha256sums)
+          fi
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
