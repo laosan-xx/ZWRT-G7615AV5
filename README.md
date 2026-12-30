@@ -107,7 +107,7 @@ netsh interface ip set address "以太网 2" static 192.168.1.100 255.255.255.0 
   3. 进度条完成后点击 **「立即重启设备」**，等待约 55~65 秒即可进入 ZWRT 系统（`http://192.168.1.1/`）。
 
 ### 第 4 步：刷机完成与网卡恢复
-- 刷完后浏览器访问 **`http://192.168.99.1`**（若电脑网卡还是 `192.168.1.100`，需给网卡再加一个 `192.168.99.100/24` 或改用 DHCP；刷机脚本会自动补这个地址；默认 `Vantage` 主题）。默认 2.5G 口 `lan1` 已作为 `wan`（DHCP 客户端）+ `wan6`（DHCPv6，设备 `@wan`，切 PPPoE 后自动跟随），`lan2~lan4` 为 LAN，`br-lan` 的 IPv6 默认关闭；PON 激光默认关闭。
+- 刷完后浏览器访问 **`http://192.168.99.1`**（若电脑网卡还是 `192.168.1.100`，需给网卡再加一个 `192.168.99.100/24` 或改用 DHCP；刷机脚本会自动补这个地址；默认 `Vantage` 主题）。默认 2.5G 口 `lan1` 已作为 `wan`（DHCP 客户端）+ `wan6`（DHCPv6，设备 `@wan`，切 PPPoE 后自动跟随），`lan2~lan4` 为 LAN，`br-lan` 的 IPv6 默认关闭；PON 激光默认关闭；首次启动默认 Wi-Fi 为 `TK-WRT` / `tk12345678`（WPA2-PSK）。
 - 全部机器刷完后，可恢复电脑网卡原 MAC 与 DHCP：
   ```powershell
   Remove-NetAdapterAdvancedProperty -Name "以太网 2" -RegistryKeyword "NetworkAddress"

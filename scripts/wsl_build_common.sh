@@ -347,7 +347,7 @@ zwrt_install_tmd() {
 }
 
 # Defaults requested for this firmware: LAN IP, hostname, root password, ttyd
-# passwordless login, unified Wi-Fi SSID, and the tmd command.
+# passwordless login, unified Wi-Fi SSID/default key, and the tmd command.
 zwrt_apply_settings() {
   local cfg="package/base-files/files/bin/config_generate"
   if [ -f "$cfg" ]; then
@@ -387,6 +387,13 @@ zwrt_apply_settings() {
   local wifi_uc="package/network/config/wifi-scripts/files/lib/wifi/mac80211.uc"
   if [ -f "$wifi_uc" ]; then
     sed -i 's/ZWRT-\${uc(band_name)}/TK-WRT/g' "$wifi_uc"
+    # Default Wi-Fi: WPA2-PSK with key tk12345678 instead of an open network.
+    sed -i "s/encryption = 'none';/encryption = 'psk2';/" "$wifi_uc"
+    sed -i 's#defaults?\.key || ""#defaults?.key || "tk12345678"#' "$wifi_uc"
+    grep -q "encryption = 'psk2';" "$wifi_uc" || \
+      zwrt_die "Default Wi-Fi encryption patch did not apply: upstream mac80211.uc changed."
+    grep -q 'tk12345678' "$wifi_uc" || \
+      zwrt_die "Default Wi-Fi key patch did not apply: upstream mac80211.uc changed."
   fi
   local zmesh_wifi="package/fxfall/zmesh/zmesh/files/wifi-default-names.uc"
   if [ -f "$zmesh_wifi" ]; then

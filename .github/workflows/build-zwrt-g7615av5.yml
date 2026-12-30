@@ -353,6 +353,7 @@ jobs:
 
           - **源码**：\`vhu231/ZWRT-Mod@next\`（fxfall/ZWRT 的修改版）(\`${UPSTREAM_SHA}\`: ${UPSTREAM_MSG})
           - **构建模式**：${BUILD_MODES}
+          - **默认配置**：管理地址 \`192.168.99.1\`，默认 Wi-Fi \`TK-WRT\` / \`tk12345678\`（WPA2-PSK）
 
           ### 资产清单
           EOF
