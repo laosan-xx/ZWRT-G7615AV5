@@ -2,7 +2,9 @@
 
 基于 [fxfall/ZWRT](https://github.com/fxfall/ZWRT)（ImmortalWrt `25.12-SNAPSHOT` + **Linux 7.3** + **ZFP V4.0 全栈硬件加速**），面向 **中国移动 ZTE ZXHN G7615AV5（FTTR 主网关，vid=104，256 MiB SPI-NAND）** 打造的**免拆机纯 Telnet 自动化全分区备份与刷机套件**（另附实验性的 `ZTE-BootWeb` 网页版 U-Boot 恢复台），统一内置 **高大全版（Full，无 iStore）** 预编译固件与全套免拆工具。
 
-> 📦 **固件更新位置**：新固件在 **[ZWRT-Mod 的 Releases](https://github.com/vhu231/ZWRT-Mod/releases)** 发布，并同步到本仓库的 [Releases](https://github.com/vhu231/ZWRT-G7615AV5/releases) 和 [`firmware/`](firmware) 目录，两边是同一份文件。`firmware/` 里现在是 [`v2026.12.28-ae92444587`](https://github.com/vhu231/ZWRT-G7615AV5/releases/tag/v2026.12.28-ae92444587)，更新内容、升级步骤和实测结果都写在[更新日志](changelog/v2026.12.28-ae92444587.md)里，所有版本的日志在 [`changelog/`](changelog)。
+> 📦 **固件更新位置**：正式版固件在 **[ZWRT-Mod 的 Releases](https://github.com/vhu231/ZWRT-Mod/releases)** 发布，并同步到本仓库的 [Releases](https://github.com/vhu231/ZWRT-G7615AV5/releases) 和 [`firmware/`](firmware) 目录，两边是同一份文件。`firmware/` 里现在是 [`v2026.12.29-2d7fe85ee1`](https://github.com/vhu231/ZWRT-G7615AV5/releases/tag/v2026.12.29-2d7fe85ee1)，更新内容、升级步骤和实测结果都写在[更新日志](changelog/v2026.12.29-2d7fe85ee1.md)里，所有版本的日志在 [`changelog/`](changelog)。
+
+> **12 月 30 日测试版**　[v2026.12.30-a104c1a9a0](https://github.com/vhu231/ZWRT-G7615AV5/releases/tag/v2026.12.30-a104c1a9a0) 适用于已安装 ZWRT 的移动版 G7615AV5（`vid=104`）。默认仍走有线回程。已在一台 Full 和两台 Lite 上保留配置升级。详见[实测记录](https://github.com/vhu231/ZWRT-Mod/blob/next/changelog/v2026.12.30-a104c1a9a0.md)。使用外接硬盘时，升级前请先查看[中文文件名兼容说明](https://github.com/vhu231/ZWRT-Mod/blob/next/changelog/v2026.12.30-be86e0b9d7.md)。
 >
 > **已经在用 ZWRT 的机器升级**：先升级全部 Lite 从光猫，最后升级主光猫。**建议不保留配置**，从 `v2026.12.21-86eb748cca` 或更早的版本升级时尤其如此（Mesh 从 `zte-meshd` 换成了 `zmesh`）。升级前先备份配置，并记下 PON 的 SN / LOID / 密码、宽带账号和 Wi-Fi 设置；PON 发光总开关默认是**开**，所以升级后先拔着光纤，填好 SN 和 PON 模式再插上。
 
@@ -134,8 +136,24 @@ zte-boot bootweb && reboot
   - ZWRT 已经装进统一 `ubi` 之后，**不要执行 `zte-boot oem`，也不要点 BootWeb 网页里的「引导进入原厂系统（保留 BootWeb）」**。原厂 V3.0.6P3N3 的启动脚本会把最后 49 MiB（原厂 `plugin_data`）重新格式化，而这一段现在属于 ZWRT 的 `ubi`，之后 ZWRT 很可能无法启动。这一点是从原厂启动脚本里看出来的，没有实机验证；其他原厂版本没有查过。要回原厂，请按下面的步骤先还原分区。
 - **彻底恢复原厂分区并卸载 BootWeb**：
   1. `mtd0 ~ mtd7`（含引导、校准及原厂主系统 `kernel1`）从未被改动，无需还原；
-  2. 若曾执行过「重建 UBI」，在 BootWeb 网页展开 **「展开原厂分区还原列表」**，依次选齐 `backups\` 目录下的 `mtd8_kernel2.bin`、`mtd9_osgi1.bin`、`mtd10_osgi2.bin`、`mtd11_plugin_data.bin`，点击 **「上传并还原」** 自动写回并逐页校验；
-  3. 点击 **「卸载 BootWeb 并恢复原厂引导」**，校验 `kernel1` 通过后将自动恢复原厂 U-Boot 环境变量并清空 `middle` 分区，重启彻底回到出厂状态。
+  2. 若曾执行过「重建 UBI」，先把 `kernel2`、`osgi1`、`osgi2`、`plugin_data` 写回去。推荐在电脑上用脚本做，`v2.0` 和 `2.0b` 的 BootWeb 都能用：
+     ```powershell
+     # 只检查，不写入
+     python scripts\restore_stock_bootweb.py --bind-ip 192.168.1.100 --backup-dir backups\<这台机器的备份目录>
+     # 检查全部通过后，加上 --write 开始还原
+     python scripts\restore_stock_bootweb.py --bind-ip 192.168.1.100 --backup-dir backups\<这台机器的备份目录> --write
+     ```
+     脚本按分区名找文件，确认里面是原厂数据，去掉备份里的坏块，四个分区都通过检查才开始擦写；
+  3. **还原没有全部成功之前，不要重启或断电，也不要点「卸载 BootWeb」和「引导进入原厂系统」**：这时闪存里已经没有能启动的 ZWRT，重启多半直接进原厂，回不到恢复台；
+  4. 全部成功后，点击 **「卸载 BootWeb 并恢复原厂引导」**，校验 `kernel1` 通过后将自动恢复原厂 U-Boot 环境变量并清空 `middle` 分区，重启彻底回到出厂状态。它只检查 `kernel1` 的头部，不检查别的分区有没有还原好。
+
+> ⚠️ **不要用 `v2.0` / `2.0b` 网页里的「上传并还原」**（[#33](https://github.com/vhu231/ZWRT-G7615AV5/issues/33)）：
+> - 网页的分区编号比原厂和备份文件名小 1（网页的 `mtd7 kernel2` 对应 `mtd8_kernel2.bin`）。按编号选会把 `kernel1` 的文件写进 `kernel2`，而且没有提示；
+> - 备份文件里坏块的位置保留着（内容全是 0），网页却要求文件里不含坏块。分区里有坏块时会报「存在坏块，有效容量不足」；文件末尾是空的时候还会错开一块写进去，仍然显示成功。
+>
+> `2.0c` 的网页已经改好：按分区名核对文件，自动去掉坏块，全部检查通过才开始擦写。脚本和 `2.0c` 都只在模拟闪存上用真实的 BootWeb 代码验证过，还没有上真机。**已经在恢复台里等着还原的机器不用更新 BootWeb，直接用脚本**，更新要重启才生效。
+
+> **原厂用得到哪些分区**：原厂系统有两套，第 1 套是 `kernel1` + `osgi1`，第 2 套是 `kernel2` + `osgi2`，平时只跑其中一套。备份目录的 `proc_cmdline.txt` 里写着 `root=/dev/mtdblock12` 是第 1 套，`mtdblock13` 是第 2 套。用第 1 套的机器，`kernel2` / `osgi2` 只是备用；用第 2 套的机器，这两个没还原好就不要卸载 BootWeb。`plugin_data` 不是原厂格式时，原厂启动脚本会重新格式化它。以上来自备份和原厂 V3.0.6P3N3 的启动脚本，没有实机验证。
 
 ---
 
@@ -162,7 +180,7 @@ zte-boot bootweb && reboot
 两台直接用短光纤对接时光太强：实测从光猫收光约 `-6 dBm`，超过 GPON B+ 的过载上限 `-8 dBm`。建议每跳主从之间总衰减 **13～15 dB**（1:8 分光器，或加 10 dB 固定衰减器，使收光落在 `-13 ~ -20 dBm` 最佳区间）。从光猫的收发光可在主光猫 Mesh 拓扑 / 节点卡片、FTTR 概览页与 `ubus call zte.fttr status` 中查看（已自动隐藏无效的 `-40 dBm` 占位值），偏强或弱光时给出分级提示。
 
 ### 3. ZWRT-Mod 与上游 `fxfall/ZWRT` 的区别及上游 PR 进度
-本仓库当前固件 `v2026.12.28-ae92444587` 由 **[vhu231/ZWRT-Mod](https://github.com/vhu231/ZWRT-Mod)** 编译，标签末尾的 10 位哈希就是所用的提交；它合入到哪个上游提交，见[更新日志](changelog/v2026.12.28-ae92444587.md)。
+本仓库当前固件 `v2026.12.29-2d7fe85ee1` 由 **[vhu231/ZWRT-Mod](https://github.com/vhu231/ZWRT-Mod)** 编译，标签末尾的 10 位哈希就是所用的提交；它合入到哪个上游提交，见[更新日志](changelog/v2026.12.29-2d7fe85ee1.md)。
 
 我们的改动按主题拆成 PR 提给上游，部分由上游维护者改写成自己的提交合入，原 PR 因此显示为“已关闭”而不是“已合并”。下表是 2026-12-22 的情况，之后的进度见[我们提交的 PR](https://github.com/fxfall/ZWRT/pulls?q=author%3Avhu231)：
 
@@ -220,7 +238,7 @@ zte-boot bootweb && reboot
 | 原厂 G1615：注册、状态和客户端查询、ACD 查询应答 | 通过 |
 | 解绑、恢复自动接入、从光猫重启后恢复 802.11r（G100P 台架） | 通过 |
 
-当前版本 `v2026.12.28-ae92444587` 在 2026-12-28 抽查了改动过的部分：保留配置升级后从光猫重新上线，自检没有失败项；手机 5G（160 MHz）下行 791–1040 Mbit/s，上行 570–751 Mbit/s；手机息屏后再通信没有丢包。其余项目没有重测。
+当前版本 `v2026.12.29-2d7fe85ee1` 在 2026-12-29 抽查了改动过的部分：保留配置升级后从光猫（包括原厂 G1615）重新上线，自检没有失败项；手机 5G（160 MHz）下行 1024 Mbit/s，上行 621 Mbit/s。其余项目没有重测。
 
 更早的 `v2026.12.23-289535d904`：2026-12-23 在台架上抽查了改动过的部分。保留配置升级后配置不变，G7615AV5 Lite 和原厂 G1615 都重新上线，自检没有失败项，从光猫上行 936、下行 941 Mbit/s。其余项目没有重测，看 `v2026.12.23-facb2be91b` 的结果。
 
@@ -254,6 +272,7 @@ zte-boot bootweb && reboot
 
 | 固件版本 | 升级方式 | 验证机器 | 验收状态 |
 | :--- | :--- | :--- | :--- |
+| [`v2026.12.29-2d7fe85ee1`](https://github.com/vhu231/ZWRT-G7615AV5/releases/tag/v2026.12.29-2d7fe85ee1) Full + Lite | 从 `v2026.12.28-ae92444587` 执行 `sysupgrade`，**保留配置** | 台架主光猫 1 台（Full）、从光猫 2 台（Lite，分别接 G7615AV5 和 G100P 主光猫） | ✅ 从光猫重新上线，没有内核告警 |
 | [`v2026.12.28-ae92444587`](https://github.com/vhu231/ZWRT-G7615AV5/releases/tag/v2026.12.28-ae92444587) Full + Lite | 从 `v2026.12.28-9ec01a2c8a` 执行 `sysupgrade`，**保留配置** | 台架主光猫 1 台（Full）、从光猫 2 台（Lite，分别接 G7615AV5 和 G100P 主光猫） | ✅ 从光猫重新上线，没有内核告警 |
 | [`v2026.12.28-9ec01a2c8a`](https://github.com/vhu231/ZWRT-G7615AV5/releases/tag/v2026.12.28-9ec01a2c8a) Full + Lite | 从发布前的测试版执行 `sysupgrade`，**保留配置** | 台架主光猫 1 台（Full）、从光猫 2 台（Lite，分别接 G7615AV5 和 G100P 主光猫） | ✅ 从光猫重新上线，上线后误码不再增加，没有内核告警 |
 | [`v2026.12.27-68b3ef6949`](https://github.com/vhu231/ZWRT-G7615AV5/releases/tag/v2026.12.27-68b3ef6949) Full + Lite | 从 `v2026.12.27-3cba3b9270` 执行 `sysupgrade`，**保留配置** | 台架主光猫 1 台（Full）、从光猫 2 台（Lite，分别接 G7615AV5 和 G100P 主光猫） | ✅ 从光猫重新上线，误码 0，没有内核告警 |
@@ -292,7 +311,7 @@ zte-boot bootweb && reboot
 - **仅刷入 BootWeb 恢复台不自动刷固件（实验性）**：双击运行 `刷入BootWeb恢复台_G7615AV5.bat`（若无需本地备份可加 `--skip-backup` 参数，约 25 秒直进 `http://192.168.1.1/`）。
 - **BOOT 版本检查**：写 U-Boot 启动参数前（模式 `[1]`/`[2]`/`[3]` 都会），脚本从备份的 `mtd1_u-boot.bin` 里读出 BOOT 版本并打印。目前只在 `V3.0.6P1N6` 上实测过；其他版本或读不到版本（例如用了 `--skip-backup`）时，要输入 `yes` 才继续。无人值守运行可加 `--allow-unverified-boot` 跳过确认。
 - **BootWeb 超时诊断**：刷入 BootWeb 后若 75 秒内没上线，脚本不再打印报错堆栈，而是继续探测约 2 分钟：若 `http://192.168.1.1/` 出现原厂登录页，提示「BootWeb 没接管，原厂已启动」；始终连不上时列出要检查和反馈的信息（网口、`ping`、`arp -a`、指示灯）。
-- **BootWeb 装完又回到原厂**：原版 BootWeb 在网页起来之前就把「进恢复台」标记清掉了。这时只要再重启一次，它发现没有 ZWRT 固件、而原厂 `kernel1` 有效，就会直接启动原厂，除非重新安装否则进不了恢复台。现在的 `tools/bootweb-g7615av5.uImage`（网页上显示版本 `2.0b`，SHA-256 `75b7eaaead733b4a5caee00127ad19eb66fa87c5d665ee211dbc27a8b72d6fe5`）改成：**闪存里没有有效的 ZWRT 固件时，标记能用 3 次启动，第 4 次才回原厂**，重建 UBI 也不再清掉标记；固件刷好以后行为不变。所以没刷固件时重启可能还是进 BootWeb，和网页上「重启默认进原厂」的提示不一致；想马上回原厂，点网页里的「引导进入原厂系统（保留 BootWeb）」。改法见 `scripts/patch_bootweb_boot_flag.py`。不建议用改 `kernel1` 字节的办法绕过：那样 BootWeb 就不会再自动退回原厂。独立的 `tools\ZTE-BootWeb刷机工具.exe`，以及 `v2026.12.28-ae92444587` 和更早 Release 附件里的 BootWeb 仍是原版（`v2.0`）。
+- **BootWeb 装完又回到原厂**：原版 BootWeb 在网页起来之前就把「进恢复台」标记清掉了。这时只要再重启一次，它发现没有 ZWRT 固件、而原厂 `kernel1` 有效，就会直接启动原厂，除非重新安装否则进不了恢复台。从 `2.0b` 起改成：**闪存里没有有效的 ZWRT 固件时，标记能用 3 次启动，第 4 次才回原厂**，重建 UBI 也不再清掉标记；固件刷好以后行为不变。所以没刷固件时重启可能还是进 BootWeb，和网页上「重启默认进原厂」的提示不一致；想马上回原厂，点网页里的「引导进入原厂系统（保留 BootWeb）」。改法见 `scripts/patch_bootweb_boot_flag.py`。现在的 `tools/bootweb-g7615av5.uImage` 是 `2.0c`（SHA-256 `e1dfb460182f10fb629564ab48439960822e8441507cd83ae46aae284bc5853b`），在 `2.0b` 上只改了网页，修正分区还原（[#33](https://github.com/vhu231/ZWRT-G7615AV5/issues/33)），见 `scripts/patch_bootweb_restore_page.py`。不建议用改 `kernel1` 字节的办法绕过：那样 BootWeb 就不会再自动退回原厂。独立的 `tools\ZTE-BootWeb刷机工具.exe`，以及 `v2026.12.28-ae92444587` 和更早 Release 附件里的 BootWeb 仍是原版（`v2.0`）。
 - **直接运行 Python 脚本时的模式**：不带 `--menu` 时脚本默认走 BootWeb（模式 `[1]`），所以上面的命令都显式加了 `--legacy-initramfs`（模式 `[3]`）；想用 BootWeb 时去掉这个参数。
 - **自行在 Linux / WSL 从源码复现编译**（与 GitHub Actions 同一套流程）：
   ```powershell

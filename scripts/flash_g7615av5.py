@@ -603,9 +603,13 @@ def backup_via_bootweb_http(host: str, info: dict, out_root: Path, bind_ip: str 
         fname = f"mtd{idx}_{name}.bin"
         t0 = time.time()
         print(f"[*] Downloading mtd{idx} ({name}, {exp_sz / 1048576:.2f} MiB)...")
-        code, _, data = bootweb_http_request(host, "GET", f"/api/backup?mtd={idx}", timeout=180.0, bind_ip=bind_ip)
-        if code != 200 or len(data) != exp_sz:
-            raise RuntimeError(f"BootWeb HTTP backup failed for mtd{idx} ({name}): HTTP {code}, got {len(data)} / {exp_sz} bytes")
+        code, hdrs, data = bootweb_http_request(host, "GET", f"/api/backup?mtd={idx}", timeout=180.0, bind_ip=bind_ip)
+        # BootWeb leaves bad blocks out, so the file may be shorter than the partition by whole blocks.
+        part_sz, exp_sz = exp_sz, int(hdrs.get("content-length") or 0)
+        if code != 200 or len(data) != exp_sz or not 0 < exp_sz <= part_sz or (part_sz - exp_sz) % ERASE_SIZE:
+            raise RuntimeError(f"BootWeb HTTP backup failed for mtd{idx} ({name}): HTTP {code}, got {len(data)} / {part_sz} bytes")
+        if exp_sz != part_sz:
+            print(f"    [i] {(part_sz - exp_sz) // ERASE_SIZE} bad block(s) left out")
         out_path = backup_dir / fname
         out_path.write_bytes(data)
         digest = hashlib.sha256(data).hexdigest()
