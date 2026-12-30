@@ -329,51 +329,84 @@ def push_file_outbound(
     data: bytes,
     recv_port: int = ZX_RECV_PORT,
     bind_ip: str = "",
+    attempts: int = 5,
 ) -> None:
-    """Push bytes outbound from PC -> ONU:/tmp/<remote_name> via zx_recv with CRC32 + SHA-256 verification."""
+    """Push bytes outbound from PC -> ONU:/tmp/<remote_name> via zx_recv with CRC32 + SHA-256 verification.
+
+    The receiver and the whole transfer are retried if the TCP connection is reset
+    mid-push (local antivirus/network filter, or the ONU-side receiver exiting on an
+    error); the receiver's stderr and exit code are read back for diagnostics.
+    """
     crc = crc32_hex(data)
     sha = hashlib.sha256(data).hexdigest()
-    tc.cmd(
-        f"killall zx_recv 2>/dev/null || true; rm -f /tmp/{remote_name}; "
-        f"( /tmp/zx_recv {recv_port} /tmp/{remote_name} </dev/null >/dev/null 2>&1 & )",
-        timeout=10.0,
-    )
-    sock = None
-    for _ in range(30):
-        try:
-            sock = connect_outbound_tcp(host_ip, recv_port, timeout=0.5, bind_ip=bind_ip)
-            break
-        except OSError:
-            time.sleep(0.1)
-    if sock is None:
-        raise RuntimeError(f"Could not connect outbound to ONU receiver {host_ip}:{recv_port}")
-
-    sock.settimeout(60.0)
-    try:
-        mv = memoryview(data)
-        off = 0
-        while off < len(data):
-            end = min(off + 65536, len(data))
-            sock.sendall(mv[off:end])
-            off = end
-        sock.shutdown(socket.SHUT_WR)
-        reply_chunks = []
-        while True:
-            b = sock.recv(1024)
-            if not b:
-                break
-            reply_chunks.append(b)
-        reply = b"".join(reply_chunks).decode("ascii", errors="replace").strip()
-    finally:
-        sock.close()
-
     expected_reply = f"{len(data)} {crc}"
-    if reply != expected_reply:
-        raise RuntimeError(f"Outbound push CRC32 mismatch for {remote_name}: expected '{expected_reply}', got '{reply}'")
+    last_err = "unknown error"
 
-    sha_out = tc.cmd(f"sha256sum /tmp/{remote_name}", timeout=30.0)
-    if sha not in sha_out.lower():
-        raise RuntimeError(f"Outbound push SHA-256 mismatch for {remote_name}: expected {sha}, got:\n{sha_out}")
+    for attempt in range(1, attempts + 1):
+        tc.cmd(
+            f"killall zx_recv 2>/dev/null || true; rm -f /tmp/{remote_name} /tmp/zx_recv.rc /tmp/zx_recv.err; "
+            f"( ( /tmp/zx_recv {recv_port} /tmp/{remote_name} </dev/null >/dev/null 2>/tmp/zx_recv.err; "
+            f"echo $? > /tmp/zx_recv.rc ) & )",
+            timeout=10.0,
+        )
+        sock = None
+        for _ in range(30):
+            try:
+                sock = connect_outbound_tcp(host_ip, recv_port, timeout=0.5, bind_ip=bind_ip)
+                break
+            except OSError:
+                time.sleep(0.1)
+        if sock is None:
+            last_err = f"could not connect outbound to ONU receiver {host_ip}:{recv_port}"
+        else:
+            sock.settimeout(60.0)
+            reply = ""
+            try:
+                mv = memoryview(data)
+                off = 0
+                while off < len(data):
+                    end = min(off + 65536, len(data))
+                    sock.sendall(mv[off:end])
+                    off = end
+                sock.shutdown(socket.SHUT_WR)
+                reply_chunks = []
+                while True:
+                    b = sock.recv(1024)
+                    if not b:
+                        break
+                    reply_chunks.append(b)
+                reply = b"".join(reply_chunks).decode("ascii", errors="replace").strip()
+            except OSError as e:
+                last_err = f"{type(e).__name__}: {e}"
+            finally:
+                sock.close()
+
+            if reply == expected_reply:
+                sha_out = tc.cmd(f"sha256sum /tmp/{remote_name}", timeout=30.0)
+                if sha not in sha_out.lower():
+                    raise RuntimeError(
+                        f"Outbound push SHA-256 mismatch for {remote_name}: expected {sha}, got:\n{sha_out}"
+                    )
+                if attempt > 1:
+                    print(f"    [i] {remote_name} pushed on attempt {attempt}/{attempts}")
+                return
+            if reply:
+                last_err = f"CRC32 mismatch: expected '{expected_reply}', got '{reply}'"
+
+        diag = ""
+        try:
+            diag = tc.cmd(
+                "cat /tmp/zx_recv.rc 2>/dev/null; cat /tmp/zx_recv.err 2>/dev/null", timeout=10.0
+            ).strip()
+        except Exception:
+            pass
+        print(
+            f"    [!] Push {remote_name} attempt {attempt}/{attempts} failed: {last_err}"
+            + (f" (zx_recv: {diag})" if diag else "")
+        )
+        time.sleep(1.0)
+
+    raise RuntimeError(f"Outbound push failed for {remote_name} after {attempts} attempts: {last_err}")
 
 
 def pull_file_outbound(
