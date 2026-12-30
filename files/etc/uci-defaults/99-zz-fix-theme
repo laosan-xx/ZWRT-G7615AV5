@@ -1,0 +1,19 @@
+#!/bin/sh
+# Fall back to Vantage when a kept config still points at a removed theme
+# (argon/bootstrap/design/winbox), and drop their stale picker entries.
+need_fix=0
+cur="$(uci -q get luci.main.mediaurlbase)"
+case "$cur" in
+	""|/luci-static/argon|/luci-static/bootstrap|/luci-static/design|/luci-static/winbox)
+		uci -q set luci.main.mediaurlbase='/luci-static/vantage'
+		need_fix=1
+		;;
+esac
+for t in Argon Bootstrap BootstrapDark BootstrapLight Design WinBox; do
+	if uci -q get "luci.themes.$t" >/dev/null; then
+		uci -q delete "luci.themes.$t"
+		need_fix=1
+	fi
+done
+[ "$need_fix" = 1 ] && uci -q commit luci
+exit 0

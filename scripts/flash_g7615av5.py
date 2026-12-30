@@ -12,7 +12,8 @@ Supported workflows:
     Stage 2: Connect to BootWeb HTTP API (http://192.168.1.1/api/info), automatically rebuild
              unified 185 MiB UBI (0x04700000..0x10000000) if needed, upload & flash
              zwrt-zte-zx279133-zte_g7615av5-squashfs-sysupgrade.bin, and reboot into ZWRT
-    Stage 3: Wait for permanent ZWRT SSH (root@192.168.1.1) & verify board, zte-boot status,
+    Stage 3: Wait for permanent ZWRT SSH (root@192.168.99.1 or 192.168.1.1, auto-adds a
+             local secondary IP if needed) & verify board, zte-boot status,
              /overlay space, and zwrt-ppu-selftest --quick
 
   [Mode 2 - BootWeb-Only (--bootweb-only)]
@@ -146,6 +147,93 @@ def wait_for_tcp(host: str, port: int, timeout: float = 120.0, label: str = "", 
         finally:
             s.close()
     return False
+
+
+FLASHED_LAN_IPS = ("192.168.99.1", "192.168.1.1")
+
+
+def _ip_prefix(ip: str) -> str:
+    return ".".join(ip.split(".")[:3])
+
+
+def _same_subnet(a: str, b: str) -> bool:
+    return _ip_prefix(a) == _ip_prefix(b)
+
+
+def _ip_bindable(ip: str) -> bool:
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        s.bind((ip, 0))
+        return True
+    except OSError:
+        return False
+    finally:
+        s.close()
+
+
+def _windows_iface_for_ip(local_ip: str) -> str:
+    ps = (
+        "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; "
+        f"(Get-NetIPAddress -AddressFamily IPv4 -IPAddress '{local_ip}' -ErrorAction Stop).InterfaceAlias"
+    )
+    r = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, timeout=20)
+    return r.stdout.decode("utf-8", errors="replace").strip()
+
+
+def prepare_local_ip_for(bind_ip: str, target_ip: str) -> str:
+    """Return a local IP that can reach target_ip. On Windows, add a secondary
+    address (e.g. 192.168.99.100/24) to the adapter that owns bind_ip when the
+    target is in a different /24, so SSH to the new LAN IP works right away."""
+    if not bind_ip or _same_subnet(bind_ip, target_ip):
+        return bind_ip
+    secondary = f"{_ip_prefix(target_ip)}.100"
+    if os.name != "nt":
+        return bind_ip
+    try:
+        alias = _windows_iface_for_ip(bind_ip)
+        if alias:
+            subprocess.run(
+                ["netsh", "interface", "ip", "add", "address", f"name={alias}", f"addr={secondary}", "mask=255.255.255.0"],
+                capture_output=True,
+                timeout=20,
+            )
+        if _ip_bindable(secondary):
+            print(f"[+] Local secondary IP {secondary}/24 is ready to reach {target_ip} (adapter: {alias or 'existing'})")
+            time.sleep(1.0)
+            return secondary
+        print(f"[!] Could not add local secondary IP {secondary}/24 automatically (needs Administrator).")
+        print(f"    Run this tool as Administrator, or add {secondary}/24 manually to reach {target_ip}.")
+    except Exception as e:
+        print(f"[!] Could not add local secondary IP {secondary}/24 automatically: {e}")
+    return bind_ip
+
+
+def wait_for_permanent_ssh(candidates, bind_ip: str, timeout: float = 150.0):
+    print("\n=== [Stage 3] Waiting for permanent ZWRT boot & running selftest ===")
+    time.sleep(32)
+    prepared = [(ip, prepare_local_ip_for(bind_ip, ip)) for ip in candidates]
+    printable = ", ".join(ip for ip, _ in prepared)
+    print(f"[*] Waiting for permanent ZWRT SSH on port 22 ({printable}, timeout {int(timeout)}s)...")
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        for ip, local in prepared:
+            s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            s.settimeout(2.0)
+            try:
+                if local:
+                    s.bind((local, 0))
+                s.connect((ip, 22))
+                print(f"[+] {ip}:22 is reachable! (local {local or 'auto'})")
+                return ip, local
+            except OSError:
+                pass
+            finally:
+                s.close()
+        time.sleep(1.5)
+    raise RuntimeError(
+        f"Timed out waiting for permanent ZWRT SSH on port 22! Tried {printable}. "
+        f"Check whether the firmware default LAN IP is {FLASHED_LAN_IPS[0]} and the PC has an address in the same /24."
+    )
 
 
 def ssh_cmd(
@@ -856,22 +944,21 @@ def run_legacy_initramfs_flow(
         print(r.stderr.decode(errors="replace"))
 
 
-def verify_permanent_zwrt(ip: str, bind_ip: str = "") -> None:
-    print("\n=== [Stage 3] Waiting for permanent ZWRT boot & running selftest ===")
-    time.sleep(32)
-    if not wait_for_tcp(ip, 22, timeout=150.0, label="(Permanent ZWRT SSH)", bind_ip=bind_ip):
-        raise RuntimeError("Timed out waiting for permanent ZWRT SSH on port 22!")
+def verify_permanent_zwrt(ip: str, bind_ip: str = "") -> tuple[str, str]:
+    candidates = list(dict.fromkeys([*FLASHED_LAN_IPS, ip]))
+    detected_ip, detected_bind = wait_for_permanent_ssh(candidates, bind_ip)
     time.sleep(8)
 
     r = ssh_cmd(
-        ip,
+        detected_ip,
         "cat /etc/os-release; echo ===BOARD===; cat /tmp/sysinfo/model /tmp/sysinfo/board_name; "
         "echo ===MTD===; cat /proc/mtd; echo ===BOOTWEB===; zte-boot status 2>&1 || true; "
         "echo ===DF===; df -h / /overlay; echo ===SELFTEST===; zwrt-ppu-selftest --quick 2>&1 || true",
         timeout=60.0,
-        bind_ip=bind_ip,
+        bind_ip=detected_bind,
     )
     print(r.stdout.decode(errors="replace"))
+    return detected_ip, detected_bind
 
 
 MENU_BANNER = """\
@@ -998,10 +1085,10 @@ def main():
         if not initramfs_candidates:
             raise FileNotFoundError(f"Missing *g7615av5*initramfs*.itb in {fw_dir} for --legacy-initramfs mode")
         run_legacy_initramfs_flow(args, local_ip, initramfs_candidates[-1], sysupgrade_path)
-        verify_permanent_zwrt(args.ip, bind_ip=local_ip)
-        print("\n[SUCCESS] ZTE ZXHN G7615AV5 flashed to ZWRT (legacy 217 MiB layout)! Web UI: http://192.168.1.1 (root / no password)")
+        final_ip, _ = verify_permanent_zwrt(args.ip, bind_ip=local_ip)
+        print(f"\n[SUCCESS] ZTE ZXHN G7615AV5 flashed to ZWRT (legacy 217 MiB layout)! Web UI: http://{final_ip} (root / no password)")
         if args.menu:
-            print(f"\n[完成] 本台 G7615AV5 已刷入 ZWRT {EDITION_NAMES[args.edition]}！管理地址: http://192.168.1.1")
+            print(f"\n[完成] 本台 G7615AV5 已刷入 ZWRT {EDITION_NAMES[args.edition]}！管理地址: http://{final_ip}")
         return
 
     # === Default ZTE-BootWeb Workflow ===
@@ -1067,12 +1154,12 @@ def main():
         return
 
     flash_zwrt_via_bootweb(args.ip, sysupgrade_path, bind_ip=local_ip, force_rebuild_ubi=args.force_rebuild_ubi)
-    verify_permanent_zwrt(args.ip, bind_ip=local_ip)
+    final_ip, _ = verify_permanent_zwrt(args.ip, bind_ip=local_ip)
 
-    print("\n[SUCCESS] ZTE ZXHN G7615AV5 flashed to ZWRT via ZTE-BootWeb! Web UI: http://192.168.1.1 (root / no password)")
+    print(f"\n[SUCCESS] ZTE ZXHN G7615AV5 flashed to ZWRT via ZTE-BootWeb! Web UI: http://{final_ip} (root / no password)")
     print("          Recovery Console: 'zte-boot bootweb && reboot' in SSH works up to v2026.12.23-5320e025e0 only; later firmware keeps 'middle' read-only (the button entry does not work yet).")
     if args.menu:
-        print(f"\n[完成] 本台 G7615AV5 已通过 ZTE-BootWeb 成功刷入 ZWRT {EDITION_NAMES[args.edition]}！管理地址: http://192.168.1.1")
+        print(f"\n[完成] 本台 G7615AV5 已通过 ZTE-BootWeb 成功刷入 ZWRT {EDITION_NAMES[args.edition]}！管理地址: http://{final_ip}")
         print("       在 SSH 执行 zte-boot bootweb && reboot 回到恢复台，只适用于 v2026.12.23-5320e025e0 及更早的固件；之后的固件 middle 分区只读，不能这样切换（按键进恢复台目前不可用）。")
 
 

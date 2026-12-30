@@ -355,6 +355,19 @@ zwrt_apply_settings() {
     sed -i "s/hostname='ZWRT'/hostname='TK-WRT'/g" "$cfg"
   fi
 
+  # Drop redundant upstream first-boot defaults for this board:
+  #  - 99-zte-onu-network overwrites the LAN IP with 192.168.1.1 (and only
+  #    re-sets what config_generate already generates from board.json:
+  #    br-lan, static proto, netmask /24, vlan_filtering=0 default).
+  #  - 99-zx279133-theme forces Design, overriding the Vantage theme package's
+  #    own 30_luci-theme-vantage default.
+  rm -f target/linux/zte/zx279133/base-files/etc/uci-defaults/99-zx279133-theme
+  local onu_net="package/zte/zte-pon-tools/files/99-zte-onu-network"
+  if [ -f "$onu_net" ]; then
+    rm -f "$onu_net"
+    sed -i '/99-zte-onu-network/d' package/zte/zte-pon-tools/Makefile
+  fi
+
   if [ -d feeds/luci/modules/luci-mod-system ]; then
     find feeds/luci/modules/luci-mod-system -type f -name 'flash.js' \
       -exec sed -i 's/192\.168\.[0-9]*\.[0-9]*/192.168.99.1/g' {} +
@@ -380,6 +393,26 @@ zwrt_apply_settings() {
     sed -i 's/ZWRT-\${uc(band)}/TK-WRT/g' "$zmesh_wifi"
   fi
 
+  # Keep only the Vantage theme. Strip the target's default theme packages
+  # (pon-onus.mk selects bootstrap+design) and luci-light's hard dependency on
+  # luci-theme-bootstrap; also drop any leftover WinBox package clone.
+  rm -rf package/luci-theme-winbox
+  local pon_mk="target/linux/zte/image/pon-onus.mk"
+  if [ -f "$pon_mk" ]; then
+    sed -i 's/ luci-theme-bootstrap luci-theme-design//g' "$pon_mk"
+  fi
+  local luci_light="feeds/luci/collections/luci-light/Makefile"
+  if [ -f "$luci_light" ]; then
+    sed -i '/+luci-theme-bootstrap/d' "$luci_light"
+  fi
+
+  # PON optical laser off by default (zte-pond not started, TX laser stays off).
+  # Can be turned on later in LuCI: 网络 -> PON光口接入 -> PON 光模块总开关.
+  local pon_cfg="package/zte/zte-pon-tools/files/pon.config"
+  if [ -f "$pon_cfg" ]; then
+    sed -i "s/^\([[:space:]]*option[[:space:]]\+enabled[[:space:]]\+\)'1'/\1'0'/" "$pon_cfg"
+  fi
+
   zwrt_install_tmd
   echo "[*] Applied custom defaults (LAN IP/hostname/password/Wi-Fi/ttyd/tmd)"
 }
@@ -387,6 +420,50 @@ zwrt_apply_settings() {
 # Extra packages appended to both Full and Lite .config files.
 zwrt_append_custom_config() {
   cat >> .config <<'EOF'
+
+# Only Vantage theme (drop all other bundled themes)
+# CONFIG_PACKAGE_luci-theme-bootstrap is not set
+# CONFIG_PACKAGE_luci-theme-argon is not set
+# CONFIG_PACKAGE_luci-app-argon-config is not set
+# CONFIG_PACKAGE_luci-i18n-argon-config-zh-cn is not set
+# CONFIG_PACKAGE_luci-theme-design is not set
+# CONFIG_PACKAGE_luci-theme-winbox is not set
+# CONFIG_PACKAGE_luci-theme-winbox-legacy is not set
+# CONFIG_PACKAGE_luci-theme-winbox-addon-zwrt is not set
+# CONFIG_PACKAGE_luci-theme-winbox-addon-lede is not set
+
+# Removed packages (Status/WireGuard, System updates, Services, Network storage, OpenVPN Server)
+# CONFIG_PACKAGE_luci-proto-wireguard is not set
+# CONFIG_PACKAGE_wireguard-tools is not set
+# CONFIG_PACKAGE_kmod-wireguard is not set
+# CONFIG_PACKAGE_luci-app-fwupdate is not set
+# CONFIG_PACKAGE_luci-i18n-fwupdate-zh-cn is not set
+# CONFIG_PACKAGE_fwupdate is not set
+# CONFIG_PACKAGE_luci-app-flowproxy is not set
+# CONFIG_PACKAGE_luci-i18n-flowproxy-zh-cn is not set
+# CONFIG_PACKAGE_luci-app-prism is not set
+# CONFIG_PACKAGE_luci-app-ddns is not set
+# CONFIG_PACKAGE_luci-i18n-ddns-zh-cn is not set
+# CONFIG_PACKAGE_ddns-scripts is not set
+# CONFIG_PACKAGE_ddns-scripts-services is not set
+# CONFIG_PACKAGE_luci-app-lumen is not set
+# CONFIG_PACKAGE_luci-app-cifs-mount is not set
+# CONFIG_PACKAGE_luci-i18n-cifs-mount-zh-cn is not set
+# CONFIG_PACKAGE_kmod-fs-cifs is not set
+# CONFIG_PACKAGE_kmod-fs-smbfs-common is not set
+# CONFIG_PACKAGE_luci-app-samba4 is not set
+# CONFIG_PACKAGE_luci-i18n-samba4-zh-cn is not set
+# CONFIG_PACKAGE_samba4-server is not set
+# CONFIG_PACKAGE_samba4-libs is not set
+# CONFIG_PACKAGE_autosamba is not set
+# CONFIG_PACKAGE_luci-app-vsftpd is not set
+# CONFIG_PACKAGE_luci-i18n-vsftpd-zh-cn is not set
+# CONFIG_PACKAGE_vsftpd is not set
+# CONFIG_PACKAGE_luci-app-openvpn-server is not set
+# CONFIG_PACKAGE_luci-i18n-openvpn-server-zh-cn is not set
+# CONFIG_PACKAGE_openvpn-openssl is not set
+# CONFIG_PACKAGE_openvpn-easy-rsa is not set
+# CONFIG_PACKAGE_kmod-crypto-chacha20poly1305 is not set
 
 # Custom packages and defaults
 CONFIG_PACKAGE_luci-theme-vantage=y
@@ -406,11 +483,11 @@ CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Geoview=y
 CONFIG_PACKAGE_luci-app-passwall_INCLUDE_SmartDNS=y
 CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Haproxy=y
 CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Xray=y
+CONFIG_PACKAGE_luci-app-passwall_INCLUDE_SingBox=y
 # CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Xray_Plugin is not set
 # CONFIG_PACKAGE_luci-app-passwall_INCLUDE_V2ray_Plugin is not set
 # CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Simple_Obfs is not set
 # CONFIG_PACKAGE_luci-app-passwall_INCLUDE_V2ray_Geodata is not set
-# CONFIG_PACKAGE_luci-app-passwall_INCLUDE_SingBox is not set
 # CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Shadowsocks_Rust_Client is not set
 # CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Shadowsocks_Rust_Server is not set
 # CONFIG_PACKAGE_luci-app-passwall_INCLUDE_ShadowsocksR_Libev_Client is not set

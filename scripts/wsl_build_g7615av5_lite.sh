@@ -45,7 +45,6 @@ CONFIG_TARGET_SQUASHFS_BLOCK_SIZE=1024
 CONFIG_DEVEL=y
 CONFIG_CCACHE=y
 
-CONFIG_PACKAGE_luci-app-fwupdate=y
 CONFIG_PACKAGE_luci-app-ttyd=y
 CONFIG_PACKAGE_luci-i18n-ttyd-zh-cn=y
 CONFIG_PACKAGE_luci-app-usteer=y

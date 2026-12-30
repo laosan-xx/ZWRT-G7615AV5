@@ -16,7 +16,7 @@
 
 | 版本 | 适用场景 | 压缩参数 | 核心特性与内置软件 |
 | :--- | :--- | :--- | :--- |
-| **高大全版 (`Full`)** | 一步到位日常主力（纯净无 iStore） | SquashFS XZ<br>**`1 MiB` 块大小** | 完整 ZWRT ZFP V4.0 硬件加速 + 原生 MT7916 Wi-Fi 6 & WOE + Combo PON + 1G2.5G FTTR (`zte-fttrd`) + Mesh 组网 (`zmesh`) + `Design` / `Argon` / `WinBox`（内置不设为默认，含 ZWRT & LEDE 原生桌面适配插件）多主题 + 内置 **`zte-boot`（BootWeb 引导切换工具）** + `luci-app-zte-iptv` + `luci-app-prism`（NPU 直通双核分流）+ `luci-app-flowproxy` + `luci-app-fwupdate` + `Diskman` + `Samba4` + `CIFS` + `VSFTPD` + `FileTransfer` + `TTYD` + `DDNS` + `UPnP` + `WOL` + `usteer` 漫游 + `一键释放内存 (ramfree)` + `Vlmcsd KMS` + `OpenVPN Server`（首启零阻塞 + `kmod-npu-tun` 硬件加速）+ `luci-app-zte-audit` NPU 行为审计 + `luci-app-lumen` 轻量网关 + 双 USB 存储（ext4/exFAT/NTFS3/FAT，`automount` + `autosamba`）+ **ZRAM `lzo-rle` 内存压缩** + **`br-lan` 组播 SSDP/WSD/mDNS `raw_prerouting NOTRACK` 免连接跟踪优化** + `bash`/`unzip`/`coreutils-timeout`/`ss`/`htop`/`iperf3`/`curl`/`nano` |
+| **高大全版 (`Full`)** | 一步到位日常主力（纯净无 iStore） | SquashFS XZ<br>**`1 MiB` 块大小** | 完整 ZWRT ZFP V4.0 硬件加速 + 原生 MT7916 Wi-Fi 6 & WOE + Combo PON + 1G2.5G FTTR (`zte-fttrd`) + Mesh 组网 (`zmesh`) + `Vantage` 主题（仅保留这一套主题） + 内置 **`zte-boot`（BootWeb 引导切换工具）** + `luci-app-zte-iptv` + `Diskman` + `FileTransfer` + `TTYD` + `UPnP` + `WOL` + `usteer` 漫游 + `一键释放内存 (ramfree)` + `Vlmcsd KMS` + `luci-app-zte-audit` NPU 行为审计 + 双 USB 存储（ext4/exFAT/NTFS3/FAT，`automount`）+ **ZRAM `lzo-rle` 内存压缩** + **`br-lan` 组播 SSDP/WSD/mDNS `raw_prerouting NOTRACK` 免连接跟踪优化** + `bash`/`unzip`/`coreutils-timeout`/`ss`/`htop`/`iperf3`/`curl`/`nano` |
 | **Lite 版 (`Lite`)** | FTTR 从光猫 | 同上 | ZWRT 默认软件集（硬件加速、Wi-Fi 6、PON、`zte-fttrd`、`zmesh`、LuCI）+ `TTYD` + `usteer` + `iperf3` / `htop` / `curl` + ZRAM；不含存储、共享、VPN 等应用 |
 
 两个版本的区别在首次开机的默认设置：**Full 默认打开 FTTR 口的 mini-OLT（主光猫），并默认作为 Mesh 主路由（controller）**，**Lite 默认作为 Mesh 子节点（agent），插光纤自动入网；用网线接入时要先在主光猫上打开配对窗口**。用法见[第四节](#四fttr-主从组网)。
@@ -105,7 +105,7 @@ netsh interface ip set address "以太网 2" static 192.168.1.100 255.255.255.0 
   3. 进度条完成后点击 **「立即重启设备」**，等待约 55~65 秒即可进入 ZWRT 系统（`http://192.168.1.1/`）。
 
 ### 第 4 步：刷机完成与网卡恢复
-- 刷完后浏览器访问 **`http://192.168.1.1`**（用户名 `root`，默认无密码；可在「系统 → 语言和界面」自由切换 `Design` / `Argon` / `WinBox` 主题）。
+- 刷完后浏览器访问 **`http://192.168.99.1`**（若电脑网卡还是 `192.168.1.100`，需给网卡再加一个 `192.168.99.100/24` 或改用 DHCP；刷机脚本会自动补这个地址；默认 `Vantage` 主题）。默认 2.5G 口 `lan1` 已作为 `wan`（DHCP 客户端）+ `wan6`（DHCPv6，设备 `@wan`，切 PPPoE 后自动跟随），`lan2~lan4` 为 LAN，`br-lan` 的 IPv6 默认关闭；PON 激光默认关闭。
 - 全部机器刷完后，可恢复电脑网卡原 MAC 与 DHCP：
   ```powershell
   Remove-NetAdapterAdvancedProperty -Name "以太网 2" -RegistryKeyword "NetworkAddress"
@@ -148,7 +148,7 @@ zte-boot bootweb && reboot
 
 | 从节点（Lite）状态 | 行为 |
 | :--- | :--- |
-| 刷完或恢复出厂，未接主节点 | 普通独立路由：`192.168.1.1`，自带 DHCP 服务器；`zmesh-agent` 常驻等待，不开无线回程，也不打开自己的 FTTR 口 |
+| 刷完或恢复出厂，未接主节点 | 普通独立路由：`192.168.99.1`，自带 DHCP 服务器；`zmesh-agent` 常驻等待，不开无线回程，也不打开自己的 FTTR 口 |
 | 光纤接 ZWRT 主光猫 | `zte-pond` 认出对端是 ZWRT 主光猫、并且认证通过后，`zmesh-agent` 把 `pon` 加入 `br-lan`、打开 NPU 硬件转发、关闭本机 DHCP、LAN 改为 DHCP 客户端，然后加入 Mesh 并同步 2.4G / 5G Wi-Fi |
 | 断纤 | 保持从节点配置，接回光纤后自动恢复 |
 | 改接到另一台主光猫 | 约 3 分钟没有旧主光猫的消息后重新搜索，并改用新主光猫的配置（没有实机测过） |
@@ -312,7 +312,6 @@ zte-boot bootweb && reboot
 
 - [fxfall/ZWRT](https://github.com/fxfall/ZWRT) — ZX279133 / ZX279132 平台与 ZFP V4.0 硬件加速底座
 - [Septrum101/zteOnu](https://github.com/Septrum101/zteOnu) — 中兴光猫 `webFac` V3 开 Telnet 工具
-- [LianZiZhou/luci-theme-winbox](https://github.com/LianZiZhou/luci-theme-winbox) — WinBox 多窗口桌面主题
 
 ### 许可证说明（License）
 
