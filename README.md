@@ -6,7 +6,7 @@
 
 > **12 月 30 日测试版**　[v2026.12.30-a104c1a9a0](https://github.com/vhu231/ZWRT-G7615AV5/releases/tag/v2026.12.30-a104c1a9a0) 适用于已安装 ZWRT 的移动版 G7615AV5（`vid=104`）。默认仍走有线回程。已在一台 Full 和两台 Lite 上保留配置升级。详见[实测记录](https://github.com/vhu231/ZWRT-Mod/blob/next/changelog/v2026.12.30-a104c1a9a0.md)。使用外接硬盘时，升级前请先查看[中文文件名兼容说明](https://github.com/vhu231/ZWRT-Mod/blob/next/changelog/v2026.12.30-be86e0b9d7.md)。
 >
-> **已经在用 ZWRT 的机器升级**：先升级全部 Lite 从光猫，最后升级主光猫。**建议不保留配置**，从 `v2026.12.21-86eb748cca` 或更早的版本升级时尤其如此（Mesh 从 `zte-meshd` 换成了 `zmesh`）。升级前先备份配置，并记下 PON 的 SN / LOID / 密码、宽带账号和 Wi-Fi 设置；PON 发光总开关默认是**开**，所以升级后先拔着光纤，填好 SN 和 PON 模式再插上。
+> **已经在用 ZWRT 的机器升级**：先升级全部 Lite 从光猫，最后升级主光猫。**建议不保留配置**，从 `v2026.12.21-86eb748cca` 或更早的版本升级时尤其如此（Mesh 从 `zte-meshd` 换成了 `zmesh`）。升级前先备份配置，并记下 PON 的 SN / LOID / 密码、宽带账号和 Wi-Fi 设置；本仓库固件已将 PON 发光总开关默认设为**关**，需要 PON 拨号时先在「网络 → PON光口接入」开启并填好 SN 和 PON 模式，再插上光纤。
 
 > ⚠️ **仅限 ZTE ZXHN G7615AV5（`vid=104`，原厂 `kernel1/2` 各 48 MiB）使用！严禁跨机型刷写！**
 
