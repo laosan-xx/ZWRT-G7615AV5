@@ -4,7 +4,7 @@
 
 > 📦 **固件更新位置**：正式版固件在 **[ZWRT-Mod 的 Releases](https://github.com/vhu231/ZWRT-Mod/releases)** 发布，并同步到本仓库的 [Releases](https://github.com/vhu231/ZWRT-G7615AV5/releases) 和 [`firmware/`](firmware) 目录，两边是同一份文件。`firmware/` 里现在是 [`v2026.12.29-2d7fe85ee1`](https://github.com/vhu231/ZWRT-G7615AV5/releases/tag/v2026.12.29-2d7fe85ee1)，更新内容、升级步骤和实测结果都写在[更新日志](changelog/v2026.12.29-2d7fe85ee1.md)里，所有版本的日志在 [`changelog/`](changelog)。
 
-> **12 月 30 日测试版**　[v2026.12.30-a104c1a9a0](https://github.com/vhu231/ZWRT-G7615AV5/releases/tag/v2026.12.30-a104c1a9a0) 适用于已安装 ZWRT 的移动版 G7615AV5（`vid=104`）。默认仍走有线回程。已在一台 Full 和两台 Lite 上保留配置升级。详见[实测记录](https://github.com/vhu231/ZWRT-Mod/blob/next/changelog/v2026.12.30-a104c1a9a0.md)。使用外接硬盘时，升级前请先查看[中文文件名兼容说明](https://github.com/vhu231/ZWRT-Mod/blob/next/changelog/v2026.12.30-be86e0b9d7.md)。
+> **12 月 30 日测试版**　[v2026.12.30-b7d4bcac3d](https://github.com/vhu231/ZWRT-G7615AV5/releases/tag/v2026.12.30-b7d4bcac3d) 修复了 FT-SAE 切换后自定义设置丢失、Wi-Fi 覆盖图空白等问题。默认仍走有线回程。仅限已安装 ZWRT 的移动版 G7615AV5（`vid=104`）。一台 Full 和两台 Lite 通过验包。本次未刷写，详见[本版验包和复测步骤](https://github.com/vhu231/ZWRT-Mod/blob/next/changelog/v2026.12.30-b7d4bcac3d.md)及[上一版升级实测](https://github.com/vhu231/ZWRT-Mod/blob/next/changelog/v2026.12.30-a104c1a9a0.md)。使用外接硬盘时，升级前请先查看[中文文件名兼容说明](https://github.com/vhu231/ZWRT-Mod/blob/next/changelog/v2026.12.30-be86e0b9d7.md)。
 >
 > **已经在用 ZWRT 的机器升级**：先升级全部 Lite 从光猫，最后升级主光猫。**建议不保留配置**，从 `v2026.12.21-86eb748cca` 或更早的版本升级时尤其如此（Mesh 从 `zte-meshd` 换成了 `zmesh`）。升级前先备份配置，并记下 PON 的 SN / LOID / 密码、宽带账号和 Wi-Fi 设置；本仓库固件已将 PON 发光总开关默认设为**关**，需要 PON 拨号时先在「网络 → PON光口接入」开启并填好 SN 和 PON 模式，再插上光纤。
 
@@ -134,6 +134,15 @@ zte-boot bootweb && reboot
 ### 2. 切回原厂主系统 / 彻底还原原厂
 - **临时引导回原厂主系统：目前不要用**：
   - ZWRT 已经装进统一 `ubi` 之后，**不要执行 `zte-boot oem`，也不要点 BootWeb 网页里的「引导进入原厂系统（保留 BootWeb）」**。原厂 V3.0.6P3N3 的启动脚本会把最后 49 MiB（原厂 `plugin_data`）重新格式化，而这一段现在属于 ZWRT 的 `ubi`，之后 ZWRT 很可能无法启动。这一点是从原厂启动脚本里看出来的，没有实机验证；其他原厂版本没有查过。要回原厂，请按下面的步骤先还原分区。
+- **先在电脑上离线检查备份**　保留原目录和当时生成的 `SHA256SUMS.txt`。在仓库根目录运行下面的命令，将引号内的示例换成本机备份目录。无需连接光猫，脚本不会更改文件或设备。
+
+  ```powershell
+  python scripts\check_stock_backup.py --backup-dir "backups\本机备份目录"
+  ```
+
+  工具按分区名检查四个文件，分别显示字节数、SHA-256 清单和原厂格式检查结果。**清单一致只能说明文件与清单相符，原厂格式还须单独检查。** 缺清单、缺文件、同名分区有多份或任一项异常时，请保留原件并停止操作，不要重新生成清单、重命名或混合不同备份。反馈时仅贴四行结果，隐去目录、设备标识和账号，勿上传备份。
+
+  四项都通过也不能确认文件属于当前设备，或判断当前闪存能否恢复。设备如已在恢复过程中报错，请保留当前状态，先核对[问题 #33](https://github.com/vhu231/ZWRT-G7615AV5/issues/33)。
 - **彻底恢复原厂分区并卸载 BootWeb**：
   1. `mtd0 ~ mtd7`（含引导、校准及原厂主系统 `kernel1`）从未被改动，无需还原；
   2. 若曾执行过「重建 UBI」，先把 `kernel2`、`osgi1`、`osgi2`、`plugin_data` 写回去。推荐在电脑上用脚本做，`v2.0` 和 `2.0b` 的 BootWeb 都能用：
@@ -291,6 +300,20 @@ zte-boot bootweb && reboot
 ---
 
 ## 六、常见问题与进阶用法
+
+**USB 3 读盘中断怎么办？**
+
+如果出现 [#17](https://github.com/vhu231/ZWRT-G7615AV5/issues/17) 的 `HC died`，先用独立的 USB 2 接口。若 USB 3 接口也要使用，可以临时关掉这个接口的 SuperSpeed 通道。反馈者使用原测试脚本在同一接口以 480 Mbps 读完 1 GiB，5000 Mbps 卡死的原因仍在排查。
+
+把 [g7615av5-usb-mode.sh](scripts/g7615av5-usb-mode.sh) 放到路由器的 `/tmp`。如控制器已报错，请先安全断开设备并在空口状态下重启。**切换或恢复前先安全卸载、拔掉 USB 3 接口上的所有设备，等命令结束再插入。**
+
+```sh
+sh /tmp/g7615av5-usb-mode.sh usb2
+```
+
+看到 `superspeed_disable=1` 后再接入支持 USB 2 的设备。运行 `sh /tmp/g7615av5-usb-mode.sh` 查看实际连接速率，`device_speed_mbps=480` 表示已按 USB 2 高速模式连接。仅有禁用位还不能确定协商速率。没有兼容模式的设备可能无法枚举。
+
+恢复时再次清空接口，执行 `sh /tmp/g7615av5-usb-mode.sh restore`，确认 `superspeed_disable=0`。重启也会恢复默认设置。脚本不读写磁盘，不改启动配置。若报错或读回值不符，请保持空口并重启。
 
 - **自定义超管密码**（若某批次不是 `CMCCAdmin / aDm8H%MdA`）：
   ```powershell
