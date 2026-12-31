@@ -364,7 +364,7 @@ rpcd-mod-iwinfo - 2026.10.04~d99f703e-r1
 rpcd-mod-luci - 20240305-r4
 rpcd-mod-rrdns - 20170710
 rpcd-mod-ucode - 2026.10.04~d99f703e-r1
-sanlink - 26.12.30-r1
+sanlink - 26.12.31-r1
 shellsync - 0.2-r2
 smartdns - 48.5-r1
 smartmontools - 7.5-r1
