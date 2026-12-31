@@ -1,6 +1,6 @@
 # ZWRT-G7615AV5 — ZTE ZXHN G7615AV5 免拆一键备份、ZTE-BootWeb 恢复台与 ZWRT 刷机工具包
 
-> **[12 月 31 日 21:14 NNP 测试版](https://github.com/vhu231/ZWRT-G7615AV5/releases/tag/nnp-2026.12.31-2114-40b7623a83)** 修正 ZMesh 分组下发、从机禁用设置和 APK 升级脚本重复问题，仅适用于移动版 G7615AV5（`vid=104`）传统单系统布局的 Full 和 Lite，不适用于 BootWeb 双系统。详见[本版实测、文件校验和已知限制](changelog/nnp-2026.12.31-2114-40b7623a83.md)。此版使用 NNP，仓库 `firmware/` 和下方旧版安装、互刷说明仅适用于 ZFP。请勿据此对 NNP 强刷或跨架构直接 OTA。 [上一版 561c8e6f99 的发布记录](https://github.com/vhu231/ZWRT-G7615AV5/releases/tag/nnp-2026.12.31-1828-561c8e6f99)。
+> **[12 月 31 日 22:48 NNP 测试版](https://github.com/vhu231/ZWRT-G7615AV5/releases/tag/nnp-2026.12.31-2248-604aecc728)** 修正 ZMesh 邻居能力位、漫游候选优先级与请求重试。仅适用于移动版 G7615AV5（`vid=104`）传统单系统布局的 Full 和 Lite，不适用于 BootWeb 双系统。详见[本版实测、文件校验和已知限制](changelog/nnp-2026.12.31-2248-604aecc728.md)。此版使用 NNP，仓库 `firmware/` 和下方旧版安装、互刷说明仅适用于 ZFP。请勿据此对 NNP 强刷或跨架构直接 OTA。 [上一版 40b7623a83 的发布记录](https://github.com/vhu231/ZWRT-G7615AV5/releases/tag/nnp-2026.12.31-2114-40b7623a83)。
 
 基于 [fxfall/ZWRT](https://github.com/fxfall/ZWRT)（ImmortalWrt `25.12-SNAPSHOT` + **Linux 7.3** + **ZFP V4.0 全栈硬件加速**），面向 **中国移动 ZTE ZXHN G7615AV5（FTTR 主网关，vid=104，256 MiB SPI-NAND）** 打造的**免拆机纯 Telnet 自动化全分区备份与刷机套件**（另附实验性的 `ZTE-BootWeb` 网页版 U-Boot 恢复台），统一内置 **高大全版（Full，无 iStore）** 预编译固件与全套免拆工具。
 
