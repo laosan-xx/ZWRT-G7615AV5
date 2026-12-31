@@ -94,6 +94,13 @@ CONFIG_PACKAGE_kmod-fs-vfat=y
 CONFIG_PACKAGE_ntfs3-mount=y
 CONFIG_PACKAGE_automount=y
 
+# USB tethering and CDC network adapters
+CONFIG_PACKAGE_kmod-usb-net=y
+CONFIG_PACKAGE_kmod-usb-net-cdc-ether=y
+CONFIG_PACKAGE_kmod-usb-net-cdc-ncm=y
+CONFIG_PACKAGE_kmod-usb-net-rndis=y
+CONFIG_PACKAGE_kmod-usb-wdm=y
+
 # CLI utilities
 CONFIG_PACKAGE_bash=y
 CONFIG_PACKAGE_unzip=y
