@@ -16,6 +16,13 @@
 #                     instead of cloning, e.g. ZWRT_SRC=/mnt/c/src/ZWRT-Mod
 #   ZWRT_REPO=url     source git URL       (default https://github.com/vhu231/ZWRT-Mod.git)
 #   ZWRT_BRANCH=name  source branch        (default next)
+#   ZWRT_NAME=name    default hostname     (default TK-WRT)
+#   ZWRT_SSID=text    default Wi-Fi SSID, all bands (default TK-WRT)
+#   ZWRT_WORD=text    default WPA2-PSK key (default tk12345678, 8-63 chars)
+#   ZWRT_IP=addr      default LAN address  (default 192.168.99.1)
+#   ZWRT_PW=text      root password        (optional; empty keeps the built-in hash)
+#   ZWRT_PACKAGE=txt  extra .config lines, \n separated (e.g. CONFIG_PACKAGE_luci-app-x=y)
+#   SANLINK_ENROLL_CODE=hex  optional 12-hex enrollment code baked into sanlink (CI secret)
 #   BUILD_USER=name   non-root user to compile as when started as root (default: auto)
 #   BUILD_DIR=/path   build tree, must be on a Linux filesystem (default ~BUILD_USER/zwrt-build)
 #   JOBS=N            parallel make jobs   (default: nproc)
@@ -29,6 +36,14 @@ export LC_ALL="C.UTF-8"
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ZWRT_REPO="${ZWRT_REPO:-https://github.com/vhu231/ZWRT-Mod.git}"
 ZWRT_BRANCH="${ZWRT_BRANCH:-next}"
+# Firmware defaults baked into the image (CI inputs and local builds share these).
+ZWRT_NAME="${ZWRT_NAME:-TK-WRT}"          # default hostname
+ZWRT_SSID="${ZWRT_SSID:-TK-WRT}"          # unified Wi-Fi SSID (2.4G/5G, no band suffix)
+ZWRT_WORD="${ZWRT_WORD:-tk12345678}"      # default WPA2-PSK key
+ZWRT_IP="${ZWRT_IP:-192.168.99.1}"        # default LAN address
+ZWRT_PW="${ZWRT_PW:-}"                    # optional root password; empty = built-in hash
+ZWRT_PACKAGE="${ZWRT_PACKAGE:-}"          # extra .config lines appended to Full/Lite
+SANLINK_ENROLL_CODE="${SANLINK_ENROLL_CODE:-}"  # optional 12-hex code injected into sanlink
 ZWRT_SRC="${ZWRT_SRC:-}"
 WINBOX_REPO="${WINBOX_REPO:-https://github.com/LianZiZhou/luci-theme-winbox.git}"
 WINBOX_SRC="${WINBOX_SRC:-}"
@@ -37,6 +52,7 @@ JOBS="${JOBS:-$(nproc)}"
 ZWRT_MARKER=".git/zwrt-g7615av5-build"
 ZWRT_OUT_SUBDIR="bin/targets/zte/zx279133"
 export REPO_DIR ZWRT_REPO ZWRT_BRANCH ZWRT_SRC WINBOX_REPO WINBOX_SRC JOBS ZWRT_MARKER ZWRT_OUT_SUBDIR
+export ZWRT_NAME ZWRT_SSID ZWRT_WORD ZWRT_IP ZWRT_PW ZWRT_PACKAGE SANLINK_ENROLL_CODE
 
 # Same package set as CI ("Install ZWRT build dependencies"), with virtual package names
 # replaced by the real ones so the "already installed?" check is accurate.
@@ -146,6 +162,9 @@ zwrt_as_builder() {
     "REPO_DIR=$REPO_DIR" "BUILD_DIR=$BUILD_DIR" "JOBS=$JOBS" "ZWRT_SRC=$ZWRT_SRC" "ZWRT_REPO=$ZWRT_REPO"
     "WINBOX_SRC=$WINBOX_SRC" "WINBOX_REPO=$WINBOX_REPO"
     "ZWRT_BRANCH=$ZWRT_BRANCH" "ZWRT_MARKER=$ZWRT_MARKER" "ZWRT_OUT_SUBDIR=$ZWRT_OUT_SUBDIR"
+    "ZWRT_NAME=$ZWRT_NAME" "ZWRT_SSID=$ZWRT_SSID" "ZWRT_WORD=$ZWRT_WORD" "ZWRT_IP=$ZWRT_IP"
+    "ZWRT_PW=$ZWRT_PW" "ZWRT_PACKAGE=$ZWRT_PACKAGE"
+    "SANLINK_ENROLL_CODE=$SANLINK_ENROLL_CODE"
     "ZWRT_SECURITY_CHECK=${ZWRT_SECURITY_CHECK:-}"
   )
   if command -v runuser >/dev/null 2>&1; then
@@ -346,13 +365,55 @@ zwrt_install_tmd() {
   chmod 0755 "$dir/tmd"
 }
 
+# Escape a value for use as a sed replacement (covers the '|' and '#' delimiters used below).
+_zwrt_sed_esc() {
+  printf '%s' "$1" | sed 's/[\\&|#]/\\&/g'
+}
+
 # Defaults requested for this firmware: LAN IP, hostname, root password, ttyd
 # passwordless login, unified Wi-Fi SSID/default key, and the tmd command.
+# Values come from ZWRT_IP / ZWRT_NAME / ZWRT_PW / ZWRT_SSID / ZWRT_WORD (defaults at the top).
 zwrt_apply_settings() {
+  local ip="${ZWRT_IP:-192.168.99.1}"
+  local name="${ZWRT_NAME:-TK-WRT}"
+  local ssid="${ZWRT_SSID:-TK-WRT}"
+  local word="${ZWRT_WORD:-tk12345678}"
+  local pw="${ZWRT_PW:-}"
+
+  # Validate overrides up front: a bad value must fail the build, not ship a broken image.
+  local ip_re='^([0-9]{1,3}\.){3}[0-9]{1,3}$' octet
+  [[ "$ip" =~ $ip_re ]] || zwrt_die "ZWRT_IP=$ip is not a valid IPv4 address."
+  for octet in ${ip//./ }; do
+    [ $((10#$octet)) -le 255 ] || zwrt_die "ZWRT_IP=$ip has an octet greater than 255."
+  done
+  [[ "$name" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,30}[A-Za-z0-9])?$ ]] || \
+    zwrt_die "ZWRT_NAME=$name is not a valid hostname (1-32 chars: letters, digits, hyphen)."
+  local ssid_bytes word_bytes
+  ssid_bytes=$(printf '%s' "$ssid" | wc -c)
+  word_bytes=$(printf '%s' "$word" | wc -c)
+  [ "$ssid_bytes" -ge 1 ] && [ "$ssid_bytes" -le 32 ] || \
+    zwrt_die "ZWRT_SSID must be 1-32 bytes (got $ssid_bytes)."
+  if ! [[ "$word" =~ ^[0-9A-Fa-f]{64}$ ]]; then
+    [ "$word_bytes" -ge 8 ] && [ "$word_bytes" -le 63 ] || \
+      zwrt_die "ZWRT_WORD must be 8-63 characters or 64 hex digits (WPA2-PSK, got $word_bytes)."
+  fi
+  case "$ssid" in *"'"*|*\\*|*$'\n'*) zwrt_die "ZWRT_SSID must not contain single quotes, backslashes or newlines." ;; esac
+  case "$word" in *"'"*|*\\*|*$'\n'*) zwrt_die "ZWRT_WORD must not contain single quotes, backslashes or newlines." ;; esac
+  if [ -n "$pw" ]; then
+    case "$pw" in *:*|*$'\n'*) zwrt_die "ZWRT_PW must not contain ':' or newlines." ;; esac
+    command -v openssl >/dev/null 2>&1 || zwrt_die "ZWRT_PW needs openssl to generate the /etc/shadow hash."
+  fi
+
+  local ip_esc name_esc ssid_esc word_esc
+  ip_esc="$(_zwrt_sed_esc "$ip")"
+  name_esc="$(_zwrt_sed_esc "$name")"
+  ssid_esc="$(_zwrt_sed_esc "$ssid")"
+  word_esc="$(_zwrt_sed_esc "$word")"
+
   local cfg="package/base-files/files/bin/config_generate"
   if [ -f "$cfg" ]; then
-    sed -i 's/192\.168\.1\.1/192.168.99.1/g' "$cfg"
-    sed -i "s/hostname='ZWRT'/hostname='TK-WRT'/g" "$cfg"
+    sed -i "s/192\.168\.1\.1/$ip_esc/g" "$cfg"
+    sed -i "s|hostname='.*'|hostname='$name_esc'|g" "$cfg"
   fi
 
   # Drop redundant upstream first-boot defaults for this board:
@@ -370,12 +431,19 @@ zwrt_apply_settings() {
 
   if [ -d feeds/luci/modules/luci-mod-system ]; then
     find feeds/luci/modules/luci-mod-system -type f -name 'flash.js' \
-      -exec sed -i 's/192\.168\.[0-9]*\.[0-9]*/192.168.99.1/g' {} +
+      -exec sed -i "s/192\.168\.[0-9]*\.[0-9]*/$ip_esc/g" {} +
   fi
 
   local shadow="package/base-files/files/etc/shadow"
   if [ -f "$shadow" ]; then
-    sed -i 's|^root:.*|root:$5$MZloauSqpcvpjtZb$NuVJ6qEGPkanc7/986bDfZnF22V43GXfxl00hhremR4:20440:0:99999:7:::|' "$shadow"
+    # Built-in default: SHA-256 crypt hash of "password". ZWRT_PW=<text> replaces it.
+    local root_hash='$5$MZloauSqpcvpjtZb$NuVJ6qEGPkanc7/986bDfZnF22V43GXfxl00hhremR4' root_line
+    if [ -n "$pw" ]; then
+      root_hash="$(printf '%s' "$pw" | openssl passwd -5 -salt "$(openssl rand -hex 8)" -stdin)" || \
+        zwrt_die "Failed to hash ZWRT_PW with openssl passwd -5."
+    fi
+    root_line="root:${root_hash}:20440:0:99999:7:::"
+    awk -v line="$root_line" '/^root:/ { print line; next } { print }' "$shadow" > "$shadow.tmp" && mv "$shadow.tmp" "$shadow"
   fi
 
   local ttyd="feeds/packages/utils/ttyd/files/ttyd.config"
@@ -386,18 +454,18 @@ zwrt_apply_settings() {
 
   local wifi_uc="package/network/config/wifi-scripts/files/lib/wifi/mac80211.uc"
   if [ -f "$wifi_uc" ]; then
-    sed -i 's/ZWRT-\${uc(band_name)}/TK-WRT/g' "$wifi_uc"
-    # Default Wi-Fi: WPA2-PSK with key tk12345678 instead of an open network.
+    sed -i "s|ZWRT-\\\${uc(band_name)}|${ssid_esc}|g" "$wifi_uc"
+    # Default Wi-Fi: WPA2-PSK with the configured key instead of an open network.
     sed -i "s/encryption = 'none';/encryption = 'psk2';/" "$wifi_uc"
-    sed -i 's#defaults?\.key || ""#defaults?.key || "tk12345678"#' "$wifi_uc"
-    grep -q "encryption = 'psk2';" "$wifi_uc" || \
+    sed -i "s#defaults?\\.key || \"\"#defaults?.key || \"${word_esc}\"#" "$wifi_uc"
+    grep -qF "encryption = 'psk2';" "$wifi_uc" || \
       zwrt_die "Default Wi-Fi encryption patch did not apply: upstream mac80211.uc changed."
-    grep -q 'tk12345678' "$wifi_uc" || \
+    grep -qF -- "$word" "$wifi_uc" || \
       zwrt_die "Default Wi-Fi key patch did not apply: upstream mac80211.uc changed."
   fi
   local zmesh_wifi="package/fxfall/zmesh/zmesh/files/wifi-default-names.uc"
   if [ -f "$zmesh_wifi" ]; then
-    sed -i 's/ZWRT-\${uc(band)}/TK-WRT/g' "$zmesh_wifi"
+    sed -i "s|ZWRT-\\\${uc(band)}|${ssid_esc}|g" "$zmesh_wifi"
   fi
 
   # Keep only the Vantage theme. Strip the target's default theme packages
@@ -421,7 +489,7 @@ zwrt_apply_settings() {
   fi
 
   zwrt_install_tmd
-  echo "[*] Applied custom defaults (LAN IP/hostname/password/Wi-Fi/ttyd/tmd)"
+  echo "[*] Applied custom defaults (LAN IP $ip / hostname $name / Wi-Fi $ssid / ttyd / tmd)"
 }
 
 # Extra packages appended to both Full and Lite .config files.
@@ -503,6 +571,15 @@ CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Xray=y
 # CONFIG_PACKAGE_luci-app-passwall_INCLUDE_NaiveProxy is not set
 # CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Shadow_TLS is not set
 EOF
+
+  # Extra packages from ZWRT_PACKAGE: raw .config lines, multiple separated by \n
+  # (same convention as WRT_PACKAGE in OpenWRT-CI-VIKINGYFY).
+  if [ -n "${ZWRT_PACKAGE:-}" ]; then
+    {
+      printf '\n# Extra packages (ZWRT_PACKAGE)\n'
+      printf '%b\n' "$ZWRT_PACKAGE"
+    } >> .config
+  fi
 }
 
 # Build the sysupgrade image for the .config in place.

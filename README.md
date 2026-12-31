@@ -348,6 +348,11 @@ sh /tmp/g7615av5-usb-mode.sh usb2
   wsl -u root -- bash scripts/wsl_build_g7615av5_lite.sh   # Lite 版 / 从光猫                             → firmware\lite\
   wsl -u root -- bash scripts/wsl_build_g7615av5.sh        # 传统过渡 initramfs.itb                → firmware\
   ```
+  以上脚本与 GitHub Actions（`build-zwrt-g7615av5.yml` 的 `workflow_dispatch` 输入）共用同一组 `ZWRT_*` 变量，默认值即当前固件的默认配置：`ZWRT_REPO` / `ZWRT_BRANCH`（源码，默认 `vhu231/ZWRT-Mod` / `next`）、`ZWRT_NAME`（主机名 `TK-WRT`）、`ZWRT_SSID` / `ZWRT_WORD`（默认 Wi-Fi `TK-WRT` / `tk12345678`）、`ZWRT_IP`（`192.168.99.1`）、`ZWRT_PW`（root 密码，留空保持内置默认）、`ZWRT_PACKAGE`（追加 `.config` 行，多个用 `\n` 分隔）。本地覆盖示例：
+  ```powershell
+  $env:ZWRT_IP='192.168.8.1'; $env:ZWRT_SSID='MyWiFi'; $env:ZWRT_WORD='my-pass-123'
+  wsl -u root -- bash scripts/wsl_build_g7615av5_full.sh
+  ```
 - **极端情况 TTL 救回原厂**（3.3V USB-TTL，`115200 8N1`，严禁接 VCC，中断进 U-Boot）：
   ```text
   setenv bootcmd 'zxboot'
