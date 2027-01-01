@@ -1,6 +1,6 @@
 # ZWRT-G7615AV5 — ZTE ZXHN G7615AV5 免拆一键备份、ZTE-BootWeb 恢复台与 ZWRT 刷机工具包
 
-> **[2027 年 1 月 1 日 17:50 NNP 测试版](https://github.com/vhu231/ZWRT-G7615AV5/releases/tag/nnp-2027.01.01-1750-92d6f6c8a7)** 修正 FTTR 节点重复和 VEIP 端口显示，跟进上游 NNP 2.1、网络状态页和 XG-PON 冷启动修复。G100P 组部分手动漫游未成功，有线本机接收速度有波动。仅适用于 G7615AV5 移动版（`vid=104`）传统单系统布局的 Full 和 Lite，不支持 BootWeb 双系统。详见[实测、校验和与限制](changelog/nnp-2027.01.01-1750-92d6f6c8a7.md)。仓库 `firmware/` 和下方旧版安装、互刷说明仅适用于 ZFP，勿跨架构直接 OTA。 [上版 8a9aa50c85](https://github.com/vhu231/ZWRT-G7615AV5/releases/tag/nnp-2027.01.01-1123-8a9aa50c85)。
+> **[2027 年 1 月 1 日 22:11 NNP 测试版](https://github.com/vhu231/ZWRT-G7615AV5/releases/tag/nnp-2027.01.01-2211-1d9b943bf1)** 回补 CVE-2026-162448，跟进上游多楼层户型图和信号覆盖图，修复分频设置误改其他网络、设备拖动错位和千兆空闲口启动时短暂进入转发状态的问题。G100P 组 5 GHz 从到主的手动引导仍被拒绝，有线本机收包结果有波动。仅适用于 G7615AV5 移动版（`vid=104`）传统单系统布局的 Full 和 Lite，不支持 BootWeb 双系统。详见[实测、校验和与限制](changelog/nnp-2027.01.01-2211-1d9b943bf1.md)。仓库 `firmware/` 和下方旧版安装、互刷说明仅适用于 ZFP，勿跨架构直接 OTA。 [上版 92d6f6c8a7](https://github.com/vhu231/ZWRT-G7615AV5/releases/tag/nnp-2027.01.01-1750-92d6f6c8a7)。
 
 基于 [fxfall/ZWRT](https://github.com/fxfall/ZWRT)（ImmortalWrt `25.12-SNAPSHOT` + **Linux 7.3** + **ZFP V4.0 全栈硬件加速**），面向 **中国移动 ZTE ZXHN G7615AV5（FTTR 主网关，vid=104，256 MiB SPI-NAND）** 打造的**免拆机纯 Telnet 自动化全分区备份与刷机套件**（另附实验性的 `ZTE-BootWeb` 网页版 U-Boot 恢复台），统一内置 **高大全版（Full，无 iStore）** 预编译固件与全套免拆工具。
 
